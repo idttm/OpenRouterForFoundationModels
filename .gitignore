@@ -1,0 +1,51 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# SwiftPM / Xcode
+.build/
+**/.build/
+/.build
+/Packages
+/*.xcodeproj
+xcuserdata/
+**/xcuserdata/
+*.xcuserstate
+*.xccheckout
+DerivedData/
+**/DerivedData/
+.swiftpm/configuration/registries.json
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+.swiftpm/xcode/xcuserdata/
+
+# Secrets (never commit)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+secrets/
+**/secrets/
+.netrc
+*.pem
+**/*.pem
+
+# Local CLI binary name if produced outside .build
+OpenRouterExample
+
+# Private local tooling and operational records (never publish)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.codex/
+.agents/
+.claude/
+.grok/
+Scripts/Harness/
+Tests/Harness/
+Scripts/check-compatibility.sh
+Docs/HARNESS.md
+Docs/OS27Compatibility.md
+Docs/APICompatibility.md
+Docs/MultiAgentReview.md
+Docs/PUBLIC_RELEASE_CHECKLIST.md

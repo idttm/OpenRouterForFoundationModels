@@ -1,0 +1,190 @@
+# Migration notes
+
+Short guidance for apps adopting current package behavior around **capability strictness**, **catalog resolve**, and **free models**.
+
+These are not SemVer major breaks from a published stable line (the package is still **0.x / OS 27 beta**), but they change what “works by accident” versus what fails fast with honest errors.
+
+---
+
+## 1. Capability strictness (`strictCapabilities`)
+
+### Default
+
+`OpenRouterLanguageModel` defaults to **`strictCapabilities: true`**.
+
+Under strict mode, `RequestBuilder` **throws** when the request asks for something the model does not advertise:
+
+| Request needs | Catalog does not advertise | Strict result |
+| --- | --- | --- |
+| Client tools | `toolCalling == false` | `OpenRouterError.unsupportedCapability` |
+| Image parts | `vision == false` | `OpenRouterError.unsupportedCapability` |
+| Guided / `@Generable` schema | `guidedGeneration == false` | `LanguageModelError.unsupportedGenerationGuide` |
+| Forced reasoning | `reasoning == false` (or disallowed disable when mandatory) | `OpenRouterError.unsupportedCapability` |
+
+Under **non-strict** (`strictCapabilities: false`):
+
+- Tools are **dropped** (not sent)
+- Image parts are **stripped** to text-only
+- Guided schema is **omitted** (request proceeds without structured output)
+- Unsupported reasoning may be **omitted** rather than thrown (policy-dependent)
+
+### Why this matters
+
+Free models often return **HTTP 500** when sent tools or vision without real support. Strict mode fails earlier with a clear `OpenRouterError` instead of an opaque upstream failure.
+
+### Migration
+
+1. Resolve models from the catalog (or filter with `ModelUseCase`) so capabilities are honest.
+2. Gate UI: only attach tools / show attach-image when `uiConfiguration` allows it.
+3. Keep the default `strictCapabilities: true` for product builds.
+4. Use `strictCapabilities: false` only for exploratory tooling where silent degradation is acceptable.
+
+```swift
+// Product — prefer strict + catalog
+let model = OpenRouterLanguageModel(
+  catalogModel: resolved,
+  auth: auth,
+  strictCapabilities: true  // default
+)
+
+// Experiments only
+let loose = OpenRouterLanguageModel(
+  name: "some/unknown:free",
+  auth: auth,
+  strictCapabilities: false
+)
+```
+
+---
+
+## 2. `resolve` vs `resolveIfPresent`
+
+### `resolve(id:refreshIfNeeded:)`
+
+- Returns a **catalog-backed** model when the id exists.
+- Throws `ModelCatalogError.unknownModel` or `.catalogEmpty` when missing.
+- Refreshes once when `refreshIfNeeded` is true and the id is not cached.
+
+Use when the id is user-selected from the catalog or you want hard failure on typos.
+
+### `resolveIfPresent(id:refreshIfNeeded:)`
+
+Soft fallback applies **only** to unknown ids / empty catalog after a successful resolve attempt:
+
+| Outcome | Behavior |
+| --- | --- |
+| Id found | Catalog model (`isCatalogBacked == true`) |
+| Unknown id / empty catalog | `OpenRouterModel` with `capabilities == .unknown` (tools/reasoning off) |
+| Network / HTTP / auth failure | **Rethrows** — does not pretend the model is fine |
+
+### Migration
+
+Earlier soft-resolve patterns sometimes swallowed transport errors as “unknown model.” That is no longer correct:
+
+```swift
+// Prefer
+do {
+  let model = try await catalog.resolveIfPresent(id: typed)
+  // If !model.isCatalogBacked, treat capabilities as unknown
+} catch {
+  // Show network / auth error — do not invent capabilities
+}
+
+// Hard path for known pickers
+let model = try await catalog.resolve(id: selectedID)
+```
+
+Raw `OpenRouterLanguageModel(name: "org/x:free", auth:)` still works but leaves capabilities **unknown** until resolve.
+
+---
+
+## 3. Free models — recommended habits
+
+| Habit | Reason |
+| --- | --- |
+| Call `catalog.refresh()` before free pickers | Live list and prices change |
+| Use `models(for: .freeAgent)` (etc.) | Filters by advertised tools/reasoning |
+| Read `uiConfiguration` before enabling tools/effort UI | Avoid blind toggles |
+| Prefer `catalogModel:` initializer | Applies `suggestedReasoning` when wanted |
+| Prefer cheap `:free` ids in automated tests | Live suite documents preferred free list |
+| Expect free-tier **upstream 500s** | Retry another free candidate; not always a client bug |
+
+Free detection (any of):
+
+1. Id suffix `:free`
+2. Id `openrouter/free`
+3. Prompt and completion prices both present and zero
+
+Details: [CatalogAndFreeModels.md](./CatalogAndFreeModels.md).
+
+---
+
+## 4. Public errors (no `APIError` leak)
+
+HTTP and API failures map to:
+
+- `OpenRouterError` (credentials, credits, HTTP status, empty stream, endpoint policy, …)
+- `LanguageModelError` (rate limit, context length, timeout, unsupported guide)
+- `CancellationError` (including mapped `URLError.cancelled`)
+
+### Migration
+
+```swift
+// Switch on public types only
+catch let error as OpenRouterError {
+  // …
+} catch let error as LanguageModelError {
+  // …
+} catch is CancellationError {
+  // user stopped generation
+}
+```
+
+Do not depend on package-internal `APIError` from `OpenRouterAPI`.
+
+Empty or too-malformed SSE streams throw (`OpenRouterError.emptyStream` or mapped upstream) instead of succeeding with blank content.
+
+---
+
+## 5. Endpoint policy (apiKey + custom baseURL)
+
+`.apiKey` **cannot** pair with arbitrary `baseURL`. Only `openrouter.ai` hosts are allowed. Custom bases require `.proxied`.
+
+If an older sample used:
+
+```swift
+// No longer allowed with apiKey
+OpenRouterLanguageModel(name: id, auth: .apiKey(key), baseURL: myRelay)
+```
+
+Migrate to:
+
+```swift
+OpenRouterLanguageModel(
+  name: id,
+  auth: .proxied(headers: ["X-App-Token": token]),
+  baseURL: myRelay
+)
+```
+
+See [SECURITY.md](./SECURITY.md).
+
+---
+
+## 6. OS 27 / beta checklist
+
+When upgrading Xcode 27 betas:
+
+1. Rebuild package and OpenRouterDemo  
+2. Re-check Dynamic Profile DSL names ([DynamicProfiles.md](./DynamicProfiles.md))  
+3. Re-run offline tests; run live free-model smoke if you have a key  
+4. Update [FeatureMatrix.md](./FeatureMatrix.md) if Apple or package APIs shifted  
+
+---
+
+## Related docs
+
+- [GettingStarted.md](./GettingStarted.md)
+- [APIReference.md](./APIReference.md)
+- [SECURITY.md](./SECURITY.md)
+- [Architecture.md](./Architecture.md)

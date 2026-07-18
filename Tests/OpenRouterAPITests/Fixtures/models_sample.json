@@ -1,0 +1,68 @@
+{
+  "data": [
+    {
+      "id": "tencent/hy3:free",
+      "name": "Tencent: Hy3 (free)",
+      "context_length": 262144,
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": ["text"],
+        "output_modalities": ["text"]
+      },
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_parameters": [
+        "tools",
+        "tool_choice",
+        "reasoning",
+        "reasoning_effort",
+        "temperature",
+        "structured_outputs"
+      ],
+      "reasoning": {
+        "mandatory": false,
+        "default_enabled": false,
+        "supported_efforts": ["high", "low", "none"],
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "google/gemma-4-26b-a4b-it:free",
+      "name": "Google: Gemma 4 (free)",
+      "context_length": 262144,
+      "architecture": {
+        "modality": "text+image+video->text",
+        "input_modalities": ["image", "text", "video"],
+        "output_modalities": ["text"]
+      },
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_parameters": [
+        "tools",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "reasoning"
+      ],
+      "reasoning": {
+        "mandatory": false,
+        "default_enabled": false
+      }
+    },
+    {
+      "id": "openai/gpt-4o",
+      "name": "OpenAI: GPT-4o",
+      "context_length": 128000,
+      "architecture": {
+        "modality": "text+image->text",
+        "input_modalities": ["image", "text"],
+        "output_modalities": ["text"]
+      },
+      "pricing": { "prompt": "0.0000025", "completion": "0.00001" },
+      "supported_parameters": [
+        "tools",
+        "structured_outputs",
+        "temperature",
+        "response_format"
+      ]
+    }
+  ]
+}

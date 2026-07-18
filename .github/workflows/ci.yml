@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Offline suite: `swift test --skip LiveOpenRouter`
+# Live OpenRouter tests need OPENROUTER_API_KEY and are never run here (no secrets).
+#
+# Host requirement: Package.swift platforms are macOS / iOS / visionOS / watchOS 27+
+# (Foundation Models server-side providers). Public GitHub-hosted runners (e.g.
+# macos-15) do not yet ship an OS 27 runtime, so bridge tests cannot load until
+# GitHub provides an OS 27 image. When that lands:
+#   1. Set `runs-on` to the OS 27 label
+#   2. Remove `continue-on-error` from offline tests
+#   3. Prefer only `swift test --skip LiveOpenRouter` (drop the portable fallback)
+
+jobs:
+  package:
+    name: Swift package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app 2>/dev/null \
+            || sudo xcode-select -s /Applications/Xcode-beta.app 2>/dev/null \
+            || true
+          xcodebuild -version || true
+          swift --version
+          sw_vers || true
+
+      - name: Build
+        run: swift build
+
+      - name: Offline tests (skip LiveOpenRouter)
+        # Preferred CI command for the full offline unit suite.
+        # Requires OS 27 host for OpenRouterForFoundationModelsTests.
+        run: swift test --skip LiveOpenRouter
+        continue-on-error: true
+
+      - name: Portable API tests
+        # OpenRouterAPI only — no FoundationModels runtime. Useful while public
+        # runners lack OS 27; keep until offline step above is green without
+        # continue-on-error.
+        run: swift test --filter OpenRouterAPITests
+        continue-on-error: true
+
+  demo:
+    name: Demo app compile (optional)
+    runs-on: macos-15
+    needs: package
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode-beta.app 2>/dev/null \
+            || sudo xcode-select -s /Applications/Xcode.app 2>/dev/null \
+            || true
+          xcodebuild -version || true
+
+      - name: Build OpenRouterDemo
+        run: |
+          xcodebuild \
+            -project Examples/DemoApp/OpenRouterDemo.xcodeproj \
+            -scheme OpenRouterDemo \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            build
