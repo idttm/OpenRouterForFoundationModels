@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 echo "==> Checking toolchain"
 if ! command -v swift >/dev/null 2>&1; then
-  echo "error: swift not found on PATH. Install Xcode 27 (or a Swift 6.2+ toolchain)." >&2
+  echo "error: swift not found on PATH. Install Xcode 27." >&2
   exit 1
 fi
 
@@ -21,9 +21,9 @@ echo "==> swift build"
 swift build
 
 echo ""
-echo "==> swift test --filter OpenRouterAPITests"
-echo "    (portable suite — no OS 27 Foundation Models runtime required)"
-swift test --filter OpenRouterAPITests
+echo "==> swift test --skip LiveOpenRouter"
+echo "    (the package and test runner require macOS 27)"
+swift test --skip LiveOpenRouter
 
 echo ""
 echo "Done."

@@ -4,7 +4,7 @@ Living checklist: **package capability → demo surface → docs**.
 
 Update this file **and** `Examples/DemoApp/OpenRouterDemo/Support/FeatureMatrix.swift` together when public APIs change. See [MAINTENANCE.md](./MAINTENANCE.md).
 
-**Verified against:** Xcode 27 / iOS 27 (server-side Foundation Models providers).
+**Validation:** See [Testing.md](Testing.md) for reproducible checks and release notes for version-specific results. SDK compilation does not establish live-provider or signed-device acceptance.
 
 | ID | Capability | Package API | Demo surface | Doc |
 | --- | --- | --- | --- | --- |
@@ -36,3 +36,5 @@ Update this file **and** `Examples/DemoApp/OpenRouterDemo/Support/FeatureMatrix.
 | Demo app `IPHONEOS_DEPLOYMENT_TARGET` | **27.0** |
 
 On-device `SystemLanguageModel` exists on earlier OS versions, but **server-side providers** (this package) and the demo deliberately track **OS 27 only**.
+
+Current transport and SDK contract fixes (stream errors, reasoning replay, sampling seeds, image orientation) are recorded in [Testing.md](Testing.md).

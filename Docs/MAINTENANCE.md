@@ -1,6 +1,6 @@
 # Maintenance — keep package, demo, and docs in sync
 
-This package targets **Apple Foundation Models OS 27 betas**. APIs will churn. Treat **tests + demo + docs** as one release unit.
+This package targets **Apple Foundation Models OS 27 released APIs**. Recheck compatibility when the SDK changes. Treat **tests + demo + docs** as one release unit.
 
 ## Source of truth ladder
 
@@ -22,15 +22,15 @@ When adding a guide under `Docs/`, link it from [README.md](./README.md) (docs i
 | Reasoning policy | Reasoning tests + Settings effort + Architecture + APIReference |
 | Auth / endpoint policy | [SECURITY.md](./SECURITY.md) + Endpoint tests + GettingStarted |
 | Plugins / provider fields | Advanced tab + Architecture request path + APIReference |
-| Dynamic Profiles DSL | [DynamicProfiles.md](./DynamicProfiles.md) + Profiles tab (mark BETA) |
-| OS 27 SDK break | Issue “beta break”, CI note, Xcode version in docs |
+| Dynamic Profiles DSL | [DynamicProfiles.md](./DynamicProfiles.md) + Profiles tab and retained-session example |
+| OS 27 SDK break | Compatibility report, CI gate, Xcode version in docs |
 
 ## PR checklist
 
 Copy into every PR that touches public API or demo:
 
 - [ ] `swift build`
-- [ ] `swift test --filter OpenRouterAPITests` (portable)
+- [ ] `swift test --skip LiveOpenRouter` (macOS 27)
 - [ ] Bridge tests if on OS 27 host: `swift test --filter OpenRouterForFoundationModelsTests`
 - [ ] Demo builds: `xcodebuild -project Examples/DemoApp/OpenRouterDemo.xcodeproj -scheme OpenRouterDemo -destination 'generic/platform=iOS Simulator' build`
 - [ ] [FeatureMatrix.md](./FeatureMatrix.md) + `FeatureMatrix.swift` updated if capability changed
@@ -40,7 +40,7 @@ Copy into every PR that touches public API or demo:
 
 ## Release ritual
 
-1. Tag SemVer (`0.x.y` while beta).
+1. Tag SemVer (`0.x.y` while the package API remains provisional).
 2. CHANGELOG sections: Package / Demo / Docs.
 3. Manual smoke on iOS 27 simulator:
    - Settings → save key  
@@ -79,8 +79,9 @@ swift build
 swift test --skip LiveOpenRouter
 ```
 
-Until public GitHub runners ship **OS 27**, the workflow also runs `swift test --filter OpenRouterAPITests` as a portable fallback and marks full offline / demo steps `continue-on-error`. Live tests are never run in CI (no API keys).
+The workflow uses the `xcode-27` runner image and requires the full offline suite plus supported device SDK and demo builds. It records toolchain/runtime versions; the hosted image is currently a preview, so local released-SDK evidence is recorded separately in [Testing.md](Testing.md). No test/build step uses `continue-on-error`. Live tests are never run in CI (no API keys).
 
-Optional when runners have Xcode 27 + iOS 27 SDK: build OpenRouterDemo.
+The CI demo build requires the iOS 27 SDK.
 
 Bridge unit tests and demo **run** need OS 27 runtime; compile against the 27 SDK can succeed earlier in some setups, but this project standardizes on **27 everywhere**.
+

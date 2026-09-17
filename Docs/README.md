@@ -2,7 +2,7 @@
 
 Guides for **OpenRouterForFoundationModels** — a Swift package that bridges [OpenRouter](https://openrouter.ai) to Apple’s [Foundation Models](https://developer.apple.com/documentation/foundationmodels) `LanguageModel` API.
 
-> **Beta.** Requires **OS 27** (iOS / macOS / visionOS / watchOS) and **Xcode 27**. Server-side Foundation Models APIs may change before general availability.
+> Requires **OS 27** (iOS / macOS / visionOS / watchOS) and **Xcode 27**. The package is early **0.x** and targets the released server-side Foundation Models APIs.
 
 ## Start here
 

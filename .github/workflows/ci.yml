@@ -4,71 +4,50 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
 
-# Offline suite: `swift test --skip LiveOpenRouter`
-# Live OpenRouter tests need OPENROUTER_API_KEY and are never run here (no secrets).
-#
-# Host requirement: Package.swift platforms are macOS / iOS / visionOS / watchOS 27+
-# (Foundation Models server-side providers). Public GitHub-hosted runners (e.g.
-# macos-15) do not yet ship an OS 27 runtime, so bridge tests cannot load until
-# GitHub provides an OS 27 image. When that lands:
-#   1. Set `runs-on` to the OS 27 label
-#   2. Remove `continue-on-error` from offline tests
-#   3. Prefer only `swift test --skip LiveOpenRouter` (drop the portable fallback)
+permissions:
+  contents: read
 
+# GitHub's xcode-27 image provides a macOS 27 runtime. It is currently a
+# preview image; log exact versions rather than claiming it is the stable SDK.
+# https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md
+# Live tests are excluded and no OpenRouter credentials are supplied.
 jobs:
   package:
-    name: Swift package
-    runs-on: macos-15
+    name: OS 27 package and demo
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Verify toolchain and runtime
         run: |
-          ls /Applications | grep -i xcode || true
-          sudo xcode-select -s /Applications/Xcode.app 2>/dev/null \
-            || sudo xcode-select -s /Applications/Xcode-beta.app 2>/dev/null \
-            || true
-          xcodebuild -version || true
+          xcodebuild -version
           swift --version
-          sw_vers || true
+          sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
+          xcrun --sdk macosx --show-sdk-version | awk -F. '{ exit ($1 < 27) }'
 
-      - name: Build
+      - name: Build library and example
         run: swift build
 
-      - name: Offline tests (skip LiveOpenRouter)
-        # Preferred CI command for the full offline unit suite.
-        # Requires OS 27 host for OpenRouterForFoundationModelsTests.
+      - name: Offline tests
         run: swift test --skip LiveOpenRouter
-        continue-on-error: true
 
-      - name: Portable API tests
-        # OpenRouterAPI only — no FoundationModels runtime. Useful while public
-        # runners lack OS 27; keep until offline step above is green without
-        # continue-on-error.
-        run: swift test --filter OpenRouterAPITests
-        continue-on-error: true
-
-  demo:
-    name: Demo app compile (optional)
-    runs-on: macos-15
-    needs: package
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Select Xcode
+      - name: Build supported device platforms
         run: |
-          sudo xcode-select -s /Applications/Xcode-beta.app 2>/dev/null \
-            || sudo xcode-select -s /Applications/Xcode.app 2>/dev/null \
-            || true
-          xcodebuild -version || true
+          for platform in iOS watchOS visionOS; do
+            xcodebuild -scheme OpenRouterForFoundationModels \
+              -destination "generic/platform=$platform" \
+              -derivedDataPath ".build/ci-$platform" \
+              CODE_SIGNING_ALLOWED=NO build
+          done
 
-      - name: Build OpenRouterDemo
+      - name: Build iOS simulator demo
         run: |
-          xcodebuild \
-            -project Examples/DemoApp/OpenRouterDemo.xcodeproj \
+          xcodebuild -project Examples/DemoApp/OpenRouterDemo.xcodeproj \
             -scheme OpenRouterDemo \
             -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            build
+            -derivedDataPath .build/ci-demo \
+            CODE_SIGNING_ALLOWED=NO build

@@ -13,6 +13,15 @@ import Testing
     .text(Transcript.TextSegment(content: s))
   }
 
+  private func structuredSeg(_ json: String) throws -> Transcript.Segment {
+    .structure(
+      Transcript.StructuredSegment(
+        schemaName: "Payload",
+        content: try GeneratedContent(json: json)
+      )
+    )
+  }
+
   private func prompt(_ s: String) -> Transcript.Entry {
     .prompt(Transcript.Prompt(segments: [textSeg(s)], options: GenerationOptions()))
   }
@@ -153,6 +162,55 @@ import Testing
   }
 
   // MARK: - Transcript mapping
+
+  @Test func mixedTextStructureAndImagePreservesProjectionAndPartOrder() throws {
+    let attachment = Transcript.AttachmentSegment(
+      content: .image(Transcript.ImageAttachment(tinyCGImage()))
+    )
+    let segments: [Transcript.Segment] = [
+      textSeg("before"),
+      try structuredSeg(#"{"answer":"ok"}"#),
+      .attachment(attachment),
+      textSeg("after"),
+    ]
+
+    let projectedText = RequestBuilder.text(of: segments)
+    #expect(projectedText.hasPrefix("before\n"))
+    #expect(projectedText.contains("answer"))
+    #expect(projectedText.hasSuffix("\nafter"))
+
+    let content = try RequestBuilder.messageContent(from: segments)
+    guard case .parts(let parts) = content else {
+      Issue.record("expected ordered multipart content")
+      return
+    }
+    #expect(parts.count == 4)
+    guard parts.count == 4 else { return }
+
+    guard case .text(let first) = parts[0] else {
+      Issue.record("expected leading text part")
+      return
+    }
+    #expect(first == "before")
+
+    guard case .text(let structured) = parts[1] else {
+      Issue.record("expected structured segment as text part")
+      return
+    }
+    #expect(structured.contains("answer"))
+
+    guard case .imageURL(let dataURL, _) = parts[2] else {
+      Issue.record("expected image part in original position")
+      return
+    }
+    #expect(dataURL.hasPrefix("data:image/png;base64,"))
+
+    guard case .text(let last) = parts[3] else {
+      Issue.record("expected trailing text part")
+      return
+    }
+    #expect(last == "after")
+  }
 
   @Test func mapsInstructionsPromptAndResponse() throws {
     let req = makeRequest(entries: [
@@ -366,6 +424,14 @@ import Testing
     let assistant = built.request.messages[1]
     #expect(assistant.content?.textValue == "")
     #expect(assistant.reasoning == "orphan thought")
+  }
+
+  @Test func reasoningBeforeResponseSharesOneAssistantMessage() throws {
+    let req = makeRequest(entries: [prompt("why?"), reasoning("thought"), response("answer"), prompt("next")])
+    let messages = try RequestBuilder.build(from: req, model: toolModel).request.messages
+    #expect(messages.map(\.role) == [.user, .assistant, .user])
+    #expect(messages[1].content?.textValue == "answer")
+    #expect(messages[1].reasoning == "thought")
   }
 
   // MARK: - toolChoice from GenerationOptions.toolCallingMode

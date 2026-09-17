@@ -31,6 +31,10 @@ struct EventTranslator: Sendable {
   /// arrive via `updateUsage` when OpenRouter sends a usage object.
   static let deltaTokenCount = 1
 
+  /// Ordered provider payloads, including opaque encrypted blocks and signatures.
+  /// Stored on the native transcript so tool continuations can replay them.
+  static let reasoningDetailsMetadataKey = "openrouter.reasoning_details"
+
   init(
     responseEntryID: String = UUID().uuidString,
     toolCallsEntryID: String = UUID().uuidString
@@ -45,10 +49,12 @@ struct EventTranslator: Sendable {
   ) async throws {
     var didSendMetadata = false
     var toolCallState: [Int: ToolCallAccumulator] = [:]
-    var reasoningEntryID = UUID().uuidString
+    let reasoningEntryID = UUID().uuidString
+    var reasoningDetails: [JSONValue] = []
 
     for try await chunk in chunks {
       try Task.checkCancellation()
+      try chunk.throwIfError()
 
       if !didSendMetadata {
         didSendMetadata = await sendMetadataIfNeeded(from: chunk, to: sink)
@@ -63,14 +69,9 @@ struct EventTranslator: Sendable {
           choice,
           toolCallState: &toolCallState,
           reasoningEntryID: reasoningEntryID,
+          reasoningDetails: &reasoningDetails,
           sink: sink
         )
-      }
-
-      // Start a fresh reasoning entry after a tool-calls finish so the next
-      // assistant turn does not append into the previous reasoning segment.
-      if chunk.choices.contains(where: { $0.finishReason == "tool_calls" }) {
-        reasoningEntryID = UUID().uuidString
       }
     }
   }
@@ -108,12 +109,9 @@ struct EventTranslator: Sendable {
     _ choice: StreamChunk.Choice,
     toolCallState: inout [Int: ToolCallAccumulator],
     reasoningEntryID: String,
+    reasoningDetails: inout [JSONValue],
     sink: some GenerationEventSink
   ) async throws {
-    if let err = choice.error, let message = err.message {
-      throw APIError(kind: .api, message: message, statusCode: err.code)
-    }
-
     if choice.finishReason == "content_filter" {
       throw APIError(
         kind: .invalidRequest,
@@ -123,28 +121,27 @@ struct EventTranslator: Sendable {
 
     guard let delta = choice.delta else { return }
 
-    if let reasoning = delta.reasoning, !reasoning.isEmpty {
+    let detailText = (delta.reasoningDetails ?? []).compactMap(Self.reasoningText).joined()
+    // Providers may mirror the same text in both fields. Prefer the structured
+    // display text while retaining every raw block for subsequent requests.
+    let visibleReasoning = detailText.isEmpty ? (delta.reasoning ?? "") : detailText
+    if !visibleReasoning.isEmpty {
       await sink.send(
         .reasoning(
           entryID: reasoningEntryID,
-          action: .appendText(reasoning, tokenCount: Self.deltaTokenCount)
+          action: .appendText(visibleReasoning, tokenCount: Self.deltaTokenCount)
         )
       )
     }
-
-    // Some providers put structured pieces under reasoning_details instead of
-    // the plain `reasoning` string field.
-    if let details = delta.reasoningDetails {
-      for detail in details {
-        if let text = Self.reasoningText(from: detail), !text.isEmpty {
-          await sink.send(
-            .reasoning(
-              entryID: reasoningEntryID,
-              action: .appendText(text, tokenCount: Self.deltaTokenCount)
-            )
-          )
-        }
-      }
+    if let details = delta.reasoningDetails, !details.isEmpty {
+      reasoningDetails.append(contentsOf: details)
+      let content = try GeneratedContent(json: JSONValue.array(reasoningDetails).jsonText)
+      await sink.send(
+        .reasoning(
+          entryID: reasoningEntryID,
+          action: .updateMetadata([Self.reasoningDetailsMetadataKey: content])
+        )
+      )
     }
 
     if let content = delta.content, !content.isEmpty {

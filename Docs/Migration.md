@@ -2,7 +2,7 @@
 
 Short guidance for apps adopting current package behavior around **capability strictness**, **catalog resolve**, and **free models**.
 
-These are not SemVer major breaks from a published stable line (the package is still **0.x / OS 27 beta**), but they change what “works by accident” versus what fails fast with honest errors.
+These are not SemVer major breaks from a published stable line (the package is still early **0.x**; the OS 27 APIs it targets are now **released**, not beta), but they change what “works by accident” versus what fails fast with honest errors.
 
 ---
 
@@ -171,14 +171,18 @@ See [SECURITY.md](./SECURITY.md).
 
 ---
 
-## 6. OS 27 / beta checklist
+## 6. OS 27 released-SDK notes
 
-When upgrading Xcode 27 betas:
+The beta-SDK framing no longer applies: the OS 27 Foundation Models server-side APIs are **released**. The package remains early **0.x**. Reference environment: Xcode 27.0 (build 27A266a) on macOS 27.0 (build 26A428).
 
-1. Rebuild package and OpenRouterDemo  
-2. Re-check Dynamic Profile DSL names ([DynamicProfiles.md](./DynamicProfiles.md))  
-3. Re-run offline tests; run live free-model smoke if you have a key  
-4. Update [FeatureMatrix.md](./FeatureMatrix.md) if Apple or package APIs shifted  
+Released-SDK changes to be aware of:
+
+- `Transcript.Segment.custom` no longer exists. The stable segment cases are `text`, `structure`, and `attachment`; the structured initializer uses `schemaName`.
+- Rebuild the package and OpenRouterDemo against Xcode 27, and re-check Dynamic Profile DSL names ([DynamicProfiles.md](./DynamicProfiles.md)).
+- Re-run offline tests, plus a live free-model smoke test if you have a key, before assuming prior results still hold.
+- Update [FeatureMatrix.md](./FeatureMatrix.md) if Apple or package APIs shifted.
+
+Tested platforms, limits, and verification status live in [Testing.md](./Testing.md) (maintained separately). No test results are claimed here.
 
 ---
 

@@ -10,7 +10,7 @@ import FoundationModels
 
 `@_exported import OpenRouterAPI` re-exports transport-facing types used in the public bridge (`ProviderPreferences`, `OpenRouterPlugin`, `JSONValue`, and related Codable models).
 
-> **Beta / OS 27.** Protocol members on `LanguageModel` / `LanguageModelExecutor` follow Apple’s OS 27 betas and may rename between toolchains.
+> **OS 27.** Targets the released Foundation Models server-side language model API on iOS / macOS / visionOS / watchOS 27 (Xcode 27). The package remains an early 0.x release; see [Testing.md](./Testing.md) for verification results and limits.
 
 ---
 
@@ -233,6 +233,14 @@ Snapshot for pickers and settings: free flag, feature sets, reasoning controls (
 
 ## Reasoning
 
+### Sampling and transcript preservation
+
+Seeded `GenerationOptions.samplingMode` maps to OpenRouter `seed` when sampling is enabled for the model. Seeds through `Int.max` are forwarded exactly; larger `UInt64` values throw `OpenRouterError.unsupportedCapability`. A seed is not a guarantee of deterministic provider output.
+
+OpenRouter reasoning blocks are retained in `Transcript.Reasoning.metadata["openrouter.reasoning_details"]` and replayed with the assistant turn. Preserve this metadata when persisting or editing transcripts. Opaque provider blocks are not portable across arbitrary model switches. Image attachments are normalized to their declared orientation before PNG encoding.
+
+See [Testing.md](Testing.md) for current contract coverage.
+
 ### `OpenRouterReasoning`
 
 ```swift
@@ -329,21 +337,61 @@ See [Architecture.md](./Architecture.md).
 
 ## Session usage (Apple API)
 
-This package does not wrap session construction. Typical patterns:
+This package does not wrap session construction. Typical patterns with the released OS 27 SDK:
+
+### Single-model session
 
 ```swift
 let session = LanguageModelSession(model: openRouterModel)
 let session = LanguageModelSession(model: openRouterModel, tools: tools, instructions: "…")
-// Dynamic Profiles: LanguageModelSession.Profile { … }.model(openRouterModel)
 ```
 
-Exact Profile / DynamicProfile DSL names track the OS 27 beta SDK.
+### Dynamic Profiles session
+
+Using the `useDeepModel` session property defined in [DynamicProfiles.md](./DynamicProfiles.md):
+
+```swift
+// Dynamic Profile body must produce one active branch (if/else)
+struct AssistantProfiles: LanguageModelSession.DynamicProfile {
+  let standard: OpenRouterLanguageModel
+  let deep: OpenRouterLanguageModel
+
+  @SessionProperty(\.useDeepModel) var useDeepModel
+
+  var body: some LanguageModelSession.DynamicProfile {
+    if useDeepModel {
+      LanguageModelSession.Profile {
+        Instructions("You are a careful analyst. Prefer accuracy.")
+      }
+      .model(deep)
+      .reasoningLevel(.deep)
+    } else {
+      LanguageModelSession.Profile {
+        Instructions("Keep answers concise.")
+      }
+      .model(standard)
+    }
+  }
+}
+
+// Initialized with LanguageModelSession(profile:)
+let session = LanguageModelSession(profile: AssistantProfiles(standard: standard, deep: deep))
+
+// Profile activation through SessionPropertyValues
+session.properties.useDeepModel = true
+```
+
+Keep a single `LanguageModelSession` alive across turns to retain chat history and transcript. Note that the demo app's `ProfilesView` creates a fresh session per request and does not demonstrate retained chat in the UI. For complete guidance, see [DynamicProfiles.md](./DynamicProfiles.md).
+
+For verified platform compatibility and testing evidence, see [Testing.md](./Testing.md).
 
 ---
 
 ## Related docs
 
 - [GettingStarted.md](./GettingStarted.md)
+- [DynamicProfiles.md](./DynamicProfiles.md)
 - [SECURITY.md](./SECURITY.md)
 - [CatalogAndFreeModels.md](./CatalogAndFreeModels.md)
 - [Migration.md](./Migration.md)
+- [Testing.md](./Testing.md)

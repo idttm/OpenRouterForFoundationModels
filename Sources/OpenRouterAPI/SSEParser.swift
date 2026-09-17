@@ -16,47 +16,76 @@ enum SSEParser {
       let task = Task {
         do {
           var data = ""
-          func flush() {
-            guard !data.isEmpty else { return }
+          var receivedDone = false
+
+          /// Flushes the current SSE data field. Returns `true` when the
+          /// terminal marker was observed so the upstream byte iterator can
+          /// be abandoned immediately.
+          func flush() -> Bool {
+            guard !data.isEmpty else { return false }
             let payload = data
             data = ""
-            if payload == "[DONE]" { return }
+            if payload == "[DONE]" {
+              receivedDone = true
+              continuation.finish()
+              // Mark this consuming task cancelled before abandoning the
+              // input iterator. AsyncThrowingStream uses consumer task
+              // cancellation to terminate a URLSession-backed upstream.
+              withUnsafeCurrentTask { task in task?.cancel() }
+              return true
+            }
             continuation.yield(payload)
+            return false
           }
-          func handle(_ line: String) {
+          func handle(_ line: String) -> Bool {
             if line.isEmpty {
-              flush()
+              return flush()
             } else if line.hasPrefix(":") {
-              return
+              return false
             } else if line.hasPrefix("data:") {
               let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
               data += data.isEmpty ? payload : "\n" + payload
             }
+            return false
           }
 
           // Buffer into larger chunks when the transport yields many small pieces.
           var line: [UInt8] = []
           line.reserveCapacity(256)
           var previousByteWasCR = false
-          for try await byte in bytes {
+          var iterator = bytes.makeAsyncIterator()
+          while let byte = try await iterator.next() {
             try Task.checkCancellation()
             switch byte {
             case UInt8(ascii: "\n") where previousByteWasCR:
               previousByteWasCR = false
             case UInt8(ascii: "\n"), UInt8(ascii: "\r"):
               previousByteWasCR = byte == UInt8(ascii: "\r")
-              handle(String(decoding: line, as: UTF8.self))
+              if handle(String(decoding: line, as: UTF8.self)) {
+                break
+              }
               line.removeAll(keepingCapacity: true)
             default:
               previousByteWasCR = false
               line.append(byte)
             }
+            if receivedDone { break }
           }
-          if !line.isEmpty {
-            handle(String(decoding: line, as: UTF8.self))
+
+          if receivedDone {
+            // Task cancellation is observed by AsyncThrowingStream.next(),
+            // not by merely dropping a retained iterator. Enter next once in
+            // the cancelled task so the transport's termination hook runs.
+            _ = try? await iterator.next()
           }
-          flush()
-          continuation.finish()
+
+          if !receivedDone && !line.isEmpty {
+            _ = handle(String(decoding: line, as: UTF8.self))
+          }
+          if !receivedDone {
+            _ = flush()
+            continuation.finish()
+          }
         } catch {
           continuation.finish(throwing: error)
         }
@@ -78,13 +107,7 @@ enum SSEParser {
             try Task.checkCancellation()
             do {
               let chunk = try decoder.decode(StreamChunk.self, from: Data(payload.utf8))
-              if let err = chunk.choices.first?.error, let message = err.message {
-                throw APIError(
-                  kind: .api,
-                  message: message,
-                  statusCode: err.code
-                )
-              }
+              try chunk.throwIfError()
               consecutiveDecodeFailures = 0
               yielded += 1
               continuation.yield(chunk)

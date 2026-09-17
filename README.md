@@ -10,12 +10,12 @@ The package conforms OpenRouter to the framework’s `LanguageModel` protocol, s
 
 Unlike a single-provider bridge, OpenRouter is a **router**: pick any model id, load a live catalog for in-app pickers, set provider preferences, model fallbacks, and reasoning effort.
 
-> **Beta.** Targets the Foundation Models server-side language model API in the **OS 27** betas (iOS / macOS / visionOS / watchOS **27**). Requires **Xcode 27**. APIs may change before general availability.
+> **OS 27.** Targets the released Foundation Models server-side language model API on iOS / macOS / visionOS / watchOS **27**. Requires **Xcode 27**. The package remains an early **0.x** release; see [compatibility evidence](Docs/Testing.md) for tested platforms and limits.
 
 ## Requirements
 
-- iOS 27 / macOS 27 / visionOS 27 / watchOS 27 (beta)
-- Xcode 27 (beta)
+- iOS 27 / macOS 27 / visionOS 27 / watchOS 27
+- Xcode 27
 - An [OpenRouter](https://openrouter.ai) API key for development (use a proxy in production)
 
 ## Installation
@@ -136,103 +136,69 @@ LanguageModelSession  (Apple — transcript, tools, profiles)
 3. Declare profiles: instructions + tools + `.model(...)` + modifiers.
 4. Start a session from the dynamic profile; activate the right profile as the task changes.
 
-### Example: on-device + free agent + paid reasoning
+### Example: switch models in one session
 
-> **Beta note.** Profile DSL names may shift slightly across Xcode 27 betas (`Profile` / `DynamicProfile` / session initializers). The shape below matches the public framework surface: profiles carry model + instructions + tools + modifiers; the session owns the shared transcript.
+A Dynamic Profile body must produce **one active profile**. Use a session property
+and an `if`/`else` to select it. Resolve the two model configurations from the
+catalog before constructing the profile.
 
 ```swift
 import FoundationModels
 import OpenRouterForFoundationModels
 
-struct AssistantProfiles: LanguageModelSession.DynamicProfile {
-  let local: SystemLanguageModel
-  let freeAgent: OpenRouterLanguageModel
-  let paidDeep: OpenRouterLanguageModel
-  let searchTool: any Tool   // your client-side Tool
+private enum DeepModeKey: SessionPropertyKey {
+  static var defaultValue: Bool { false }
+}
 
-  var body: some LanguageModelSession.DynamicProfile {
-    // Cheap / private — short classification, local formatting
-    LanguageModelSession.Profile {
-      """
-      You are a fast local assistant. Keep answers short.
-      """
-    }
-    .model(local)
-
-    // Free OpenRouter — only attach tools if catalog said tools work
-    LanguageModelSession.Profile {
-      """
-      You are an agent that may call tools. Prefer free-tier models.
-      """
-    }
-    .model(freeAgent)
-    .toolCallingMode(.allowed)
-    // .thinkingEffort(...) only if freeAgent.uiConfiguration.showReasoningControls
-
-    // Paid OpenRouter — deeper reasoning for hard turns
-    LanguageModelSession.Profile {
-      """
-      You are a careful analyst. Prefer accuracy over speed.
-      """
-    }
-    .model(paidDeep)
-    .thinkingEffort(/* map from ContextOptions / UI */)
-    .toolCallingMode(.allowed)
+extension SessionPropertyValues {
+  var useDeepModel: Bool {
+    get { self[DeepModeKey.self] }
+    set { self[DeepModeKey.self] = newValue }
   }
 }
 
-func makeSession(auth: AuthMode) async throws -> LanguageModelSession {
-  let catalog = try OpenRouterModelCatalog(auth: auth)
-  try await catalog.refresh()
+struct AssistantProfiles: LanguageModelSession.DynamicProfile {
+  let standard: OpenRouterLanguageModel
+  let deep: OpenRouterLanguageModel
 
-  // Prefer catalog-backed free models with tools
-  let freeAgents = await catalog.models(for: .freeAgent)
-  let freePick =
-    freeAgents.first
-    ?? (try await catalog.resolve(id: "tencent/hy3:free"))
-  let freeUI = freePick.uiConfiguration
-  precondition(freeUI.supportsTools, "Pick a free model that advertises tools")
+  @SessionProperty(\.useDeepModel) var useDeepModel
 
-  let freeAgent = OpenRouterLanguageModel(
-    catalogModel: freePick,
-    auth: auth,
-    applySuggestedReasoning: true
+  var body: some LanguageModelSession.DynamicProfile {
+    if useDeepModel {
+      LanguageModelSession.Profile {
+        Instructions("You are a careful analyst. Prefer accuracy.")
+      }
+      .model(deep)
+      .reasoningLevel(.deep)
+    } else {
+      LanguageModelSession.Profile {
+        Instructions("Keep answers concise.")
+      }
+      .model(standard)
+    }
+  }
+}
+
+func twoTurns(
+  standard: OpenRouterLanguageModel,
+  deep: OpenRouterLanguageModel
+) async throws {
+  // Keep this session alive across turns to preserve its transcript.
+  let session = LanguageModelSession(
+    profile: AssistantProfiles(standard: standard, deep: deep)
   )
-
-  // Paid model — high effort fixed on the model value (also wins over per-request hints)
-  let paidDeep = OpenRouterLanguageModel(
-    name: "anthropic/claude-sonnet-5",
-    auth: auth,
-    reasoning: .effort(.high),
-    provider: .init(requireParameters: true, sort: .throughput)
-  )
-
-  let profiles = AssistantProfiles(
-    local: SystemLanguageModel(),
-    freeAgent: freeAgent,
-    paidDeep: paidDeep,
-    searchTool: /* your Tool */
-  )
-
-  // Session initializer for profiles (beta: see LanguageModelSession docs)
-  return LanguageModelSession(profiles)
+  let first = try await session.respond(to: "Suggest a project idea.")
+  print(first.content)
+  session.properties.useDeepModel = true
+  let second = try await session.respond(to: "Analyze the risks of that idea.")
+  print(second.content)
 }
 ```
 
-Routing idea inside the product:
-
-| User intent | Profile | Why |
-| --- | --- | --- |
-| Tag / short rewrite / offline | `local` | Free, private, no network |
-| Tool-using agent on a budget | `free-agent` | Catalog-filtered free + tools |
-| Hard reasoning / long context | `deep-paid` | Paid OpenRouter + high effort |
-
-```swift
-// Pseudocode — activate whichever profile the product needs for this turn
-// (exact activation API is on LanguageModelSession / DynamicProfile in the beta SDK)
-// session.activate("free-agent")
-let reply = try await session.respond(to: userPrompt)
-```
+The deep model must advertise reasoning support when using `.reasoningLevel(.deep)`.
+A fixed `reasoning:` on a model value takes precedence over this profile hint.
+The demo's Profiles screen demonstrates profile construction; its requests start
+fresh sessions, so use the retained-session pattern above for a continuing chat.
 
 ### What works well
 
@@ -241,7 +207,7 @@ let reply = try await session.respond(to: userPrompt)
 | OpenRouter in a Profile | Yes — `OpenRouterLanguageModel` is a `LanguageModel` |
 | Free catalog + Profiles | Use `uiConfiguration` so a free profile never enables tools/reasoning “blindly” |
 | Mid-session model switch | Transcript stays on the session; each turn uses the active profile’s model |
-| Reasoning effort | Profile `.thinkingEffort` / framework hints → our reasoning policy; **fixed** `reasoning:` on `OpenRouterLanguageModel` still wins when set |
+| Reasoning effort | Profile `.reasoningLevel` / framework hints → our reasoning policy; **fixed** `reasoning:` on `OpenRouterLanguageModel` still wins when set |
 | Client tools | Session/profile tools (device) |
 | OpenRouter plugins (`web`, `file-parser`) | Configured on **each** `OpenRouterLanguageModel` instance, not on the Apple Profile |
 
@@ -251,7 +217,7 @@ let reply = try await session.respond(to: userPrompt)
 2. **One model value per profile config** — Different plugins / fallbacks / fixed effort ⇒ different `OpenRouterLanguageModel` instances.
 3. **Executor cache** — Our executor is keyed by `Configuration` (model id, auth, reasoning, provider, …). Profile switches to a new config create a new executor; that is expected.
 4. **Skills** — Apple’s higher-level Skills package builds on Dynamic Profiles. This package does not implement Skills; pass OpenRouter models into any Skill/Profile that takes `LanguageModel`.
-5. **Beta churn** — Re-check `LanguageModelSession.Profile` / `DynamicProfile` docs when you upgrade Xcode 27 betas.
+5. **SDK updates** — Re-run the offline session compatibility tests when upgrading Xcode.
 
 ### Minimal alternative (no Profiles)
 
@@ -310,7 +276,7 @@ open Examples/DemoApp/OpenRouterDemo.xcodeproj
 ```
 
 See [Examples/DemoApp/README.md](Examples/DemoApp/README.md) and [Docs/DemoApp.md](Docs/DemoApp.md).  
-When the package or Foundation Models beta changes, follow [Docs/MAINTENANCE.md](Docs/MAINTENANCE.md) so demo + docs stay aligned ([Docs/FeatureMatrix.md](Docs/FeatureMatrix.md)).
+When the package or Foundation Models SDK changes, follow [Docs/MAINTENANCE.md](Docs/MAINTENANCE.md) so demo + docs stay aligned ([Docs/FeatureMatrix.md](Docs/FeatureMatrix.md)).
 
 ## Package layout
 

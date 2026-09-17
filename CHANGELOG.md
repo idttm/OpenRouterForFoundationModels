@@ -4,6 +4,31 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.1.1 — 2026-09-17
+
+### Package
+
+- Restore compilation against the released Xcode 27 FoundationModels SDK by removing the obsolete transcript segment case.
+- Detect top-level HTTP 200 stream failures, numeric/symbolic error codes, legacy choice errors, and error finish reasons. Stop at `[DONE]` and cancel the upstream consumer.
+- Preserve ordered signed/encrypted reasoning details through native transcripts, tool continuations, and later turns; avoid duplicated mirrored reasoning text.
+- Forward seeded sampling exactly through `Int.max` and reject oversized seeds explicitly.
+- Apply all eight image attachment orientations before PNG encoding.
+
+### Demo and documentation
+
+- Isolate keyboard dismissal to the main actor and clarify the Profiles demo's session lifecycle.
+- Correct released OS 27 Dynamic Profile examples and document current API coverage and limits.
+- Require offline tests and advertised platform/demo builds in CI.
+
+### Verification
+
+- 136 offline macOS tests pass (105 bridge/session, 31 API).
+- iOS, watchOS, and visionOS device SDK library builds and the iOS simulator demo build pass.
+- The current iOS test bundle builds, but runtime execution was not admitted due to host load. The earlier 112-test iOS pass predates these API fixes.
+- Public catalog decoding succeeds for 444 models. No credentialed inference or signed-device validation was performed.
+
+## 0.1.0 — 2026-07-18
+
 ### Added
 
 - **OpenRouterDemo** — full-matrix iOS 27 reference app under `Examples/DemoApp`.

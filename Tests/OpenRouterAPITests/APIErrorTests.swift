@@ -35,4 +35,31 @@ import Testing
     #expect(err.errorDescription?.contains("boom") == true)
     #expect(err.errorDescription?.contains("500") == true)
   }
+
+  @Test func parsesSymbolicEnvelopeCodeWithoutUsingRawJSON() {
+    let err = APIError(
+      statusCode: 500,
+      body: Data(
+        #"{"error":{"message":"Provider disconnected unexpectedly","code":"server_error"}}"#.utf8
+      )
+    )
+    #expect(err.message == "Provider disconnected unexpectedly")
+    #expect(err.code == "server_error")
+    #expect(err.kind == .api)
+    #expect(err.message.contains("{\"error\"") == false)
+  }
+
+  @Test func classifiesSymbolicAndNumericStreamCodesWithoutHTTPStatus() {
+    let rate = APIError(message: "slow down", code: "rate_limit_exceeded")
+    #expect(rate.kind == .rateLimit)
+    #expect(rate.statusCode == nil)
+
+    let auth = APIError(message: "bad key", code: "401")
+    #expect(auth.kind == .authentication)
+    #expect(auth.statusCode == nil)
+
+    let context = APIError(message: "too long", code: "context_length_exceeded")
+    #expect(context.kind == .contextLength)
+    #expect(context.statusCode == nil)
+  }
 }

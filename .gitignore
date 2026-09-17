@@ -1,6 +1,7 @@
 # macOS
 .DS_Store
 **/.DS_Store
+**/__pycache__/
 
 # SwiftPM / Xcode
 .build/

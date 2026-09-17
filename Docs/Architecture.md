@@ -2,7 +2,7 @@
 
 OpenRouterForFoundationModels bridges [OpenRouter](https://openrouter.ai) to Apple’s [Foundation Models](https://developer.apple.com/documentation/foundationmodels) `LanguageModel` / `LanguageModelExecutor` protocols.
 
-> **Beta.** Targets **OS 27** server-side provider APIs. Internal pipeline types may evolve with the beta SDK.
+> **OS 27.** Targets the released Foundation Models server-side provider APIs on OS 27. Requires Xcode 27. The package remains an early **0.x** release; internal pipeline types may still evolve. See [compatibility evidence](./Testing.md).
 
 ## Modules
 

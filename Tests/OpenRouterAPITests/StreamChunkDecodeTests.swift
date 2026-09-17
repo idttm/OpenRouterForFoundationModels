@@ -60,4 +60,40 @@ import Testing
     #expect(chunk.usage?.promptTokensDetails?.cachedTokens == 3)
     #expect(chunk.usage?.completionTokensDetails?.reasoningTokens == 2)
   }
+
+  @Test func decodesTopLevelErrorWithoutChoicesAndPreservesCode() throws {
+    let symbolic = try JSONDecoder().decode(
+      StreamChunk.self,
+      from: Data(#"{"error":{"message":"provider down","code":"server_error"}}"#.utf8)
+    )
+    #expect(symbolic.choices.isEmpty)
+    #expect(symbolic.error?.code == "server_error")
+    #expect(symbolic.apiError?.kind == .api)
+    #expect(symbolic.apiError?.statusCode == nil)
+
+    let numeric = try JSONDecoder().decode(
+      StreamChunk.self,
+      from: Data(#"{"error":{"message":"rate limited","code":429}}"#.utf8)
+    )
+    #expect(numeric.error?.code == "429")
+    #expect(numeric.apiError?.kind == .rateLimit)
+    #expect(numeric.apiError?.statusCode == nil)
+  }
+
+  @Test func reportsChoiceErrorsAndBareErrorFinishReason() throws {
+    let choiceError = try JSONDecoder().decode(
+      StreamChunk.self,
+      from: Data(
+        #"{"choices":[{"delta":{}},{"error":{"message":"provider down","code":"provider_error"}}]}"#.utf8
+      )
+    )
+    #expect(choiceError.choices[1].error?.symbolicCode == "provider_error")
+    #expect(choiceError.apiError?.message == "provider down")
+
+    let finishError = try JSONDecoder().decode(
+      StreamChunk.self,
+      from: Data(#"{"choices":[{"delta":{},"finish_reason":"error"}]}"#.utf8)
+    )
+    #expect(finishError.apiError?.statusCode == nil)
+  }
 }

@@ -8,13 +8,13 @@ import UniformTypeIdentifiers
 // MARK: - Transcript segments → message content
 
 extension RequestBuilder {
-  /// Flatten text / structure segments; skip attachments and custom segments.
+  /// Flatten text / structure segments; skip attachments.
   static func text(of segments: [Transcript.Segment], separator: String = "\n") -> String {
     segments.compactMap {
       switch $0 {
       case .text(let t): t.content
       case .structure(let s): s.content.jsonString
-      case .attachment, .custom: nil
+      case .attachment: nil
       @unknown default: nil
       }
     }
@@ -44,12 +44,6 @@ extension RequestBuilder {
           parts.append(.imageURL(url: dataURL, detail: nil))
         @unknown default:
           break
-        }
-      case .custom(let custom):
-        let rendered = String(describing: custom)
-        if !rendered.isEmpty {
-          parts.append(.text(text: rendered))
-          plain += rendered
         }
       @unknown default:
         break
@@ -84,10 +78,95 @@ extension RequestBuilder {
     cgImage: CGImage,
     orientation: CGImagePropertyOrientation
   ) throws -> String {
-    // v0.1: encode raw bitmap; orientation is expected to be applied upstream.
-    _ = orientation
-    let data = try pngData(from: cgImage)
+    let image = try imageWithOrientationApplied(to: cgImage, orientation: orientation)
+    let data = try pngData(from: image)
     return "data:image/png;base64,\(data.base64EncodedString())"
+  }
+
+  /// Returns an image whose pixels are already in the requested display orientation.
+  ///
+  /// `Transcript.ImageAttachment` keeps the image pixels and orientation as separate
+  /// values. OpenRouter receives a PNG data URL and does not receive that separate
+  /// metadata, so the EXIF orientation must be baked into the bitmap before encoding.
+  /// The `.up` fast path preserves the source image and its dimensions exactly.
+  private static func imageWithOrientationApplied(
+    to image: CGImage,
+    orientation: CGImagePropertyOrientation
+  ) throws -> CGImage {
+    guard orientation != .up else { return image }
+
+    let sourceWidth = image.width
+    let sourceHeight = image.height
+    let swapsDimensions: Bool
+    switch orientation {
+    case .leftMirrored, .right, .rightMirrored, .left:
+      swapsDimensions = true
+    case .up, .upMirrored, .down, .downMirrored:
+      swapsDimensions = false
+    @unknown default:
+      return image
+    }
+
+    let outputWidth = swapsDimensions ? sourceHeight : sourceWidth
+    let outputHeight = swapsDimensions ? sourceWidth : sourceHeight
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = CGBitmapInfo(
+      rawValue: CGBitmapInfo.byteOrder32Big.rawValue
+        | CGImageAlphaInfo.premultipliedLast.rawValue
+    )
+    guard
+      let context = CGContext(
+        data: nil,
+        width: outputWidth,
+        height: outputHeight,
+        bitsPerComponent: 8,
+        bytesPerRow: outputWidth * 4,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo.rawValue
+      )
+    else {
+      throw OpenRouterError.upstream(message: "Could not create an image orientation context.")
+    }
+
+    // These transforms map the source image's lower-left Core Graphics coordinate
+    // space to the display orientation described by CGImagePropertyOrientation.
+    // They are the continuous-coordinate form of the EXIF 1–8 pixel mappings:
+    // up, up-mirrored, down, down-mirrored, transpose, rotate-CW, transverse,
+    // and rotate-CCW respectively.
+    let width = CGFloat(sourceWidth)
+    let height = CGFloat(sourceHeight)
+    let transform: CGAffineTransform
+    switch orientation {
+    case .upMirrored:
+      transform = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: width, ty: 0)
+    case .down:
+      transform = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: width, ty: height)
+    case .downMirrored:
+      transform = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: height)
+    case .leftMirrored:
+      transform = CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: height, ty: width)
+    case .right:
+      transform = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: width)
+    case .rightMirrored:
+      transform = CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0)
+    case .left:
+      transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: height, ty: 0)
+    case .up:
+      transform = .identity
+    @unknown default:
+      transform = .identity
+    }
+
+    context.interpolationQuality = .none
+    context.concatenate(transform)
+    context.draw(
+      image,
+      in: CGRect(x: 0, y: 0, width: width, height: height)
+    )
+    guard let oriented = context.makeImage() else {
+      throw OpenRouterError.upstream(message: "Could not apply image orientation.")
+    }
+    return oriented
   }
 
   private static func pngData(from image: CGImage) throws -> Data {

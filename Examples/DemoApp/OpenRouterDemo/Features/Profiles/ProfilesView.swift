@@ -19,8 +19,7 @@ enum AssistantMode: String, Sendable, CaseIterable, Identifiable {
   }
 }
 
-/// Explicit key (more reliable across Xcode 27 betas than `@SessionPropertyEntry`).
-/// BETA: recheck SessionPropertyKey / DynamicProfile when upgrading Xcode 27.
+/// Explicit session property key for the released OS 27 profile API.
 private enum AssistantModeKey: SessionPropertyKey {
   static var defaultValue: AssistantMode { .freeAgent }
 }
@@ -49,9 +48,9 @@ struct ProfilesView: View {
 
   var body: some View {
     Form {
-      Section("BETA — Foundation Models Profiles") {
+      Section("Foundation Models Profiles") {
         Text(
-          "API names can shift across Xcode 27 betas. If this tab fails to compile after an SDK update, see Docs/MAINTENANCE.md."
+          "Each request here starts a new conversation. For a continuing chat, keep one session alive while switching its active profile."
         )
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -142,7 +141,7 @@ struct ProfilesView: View {
         let response = try await session.respond(to: prompt)
         output = response.content
         note =
-          "Used Dynamic Profile with SessionProperty assistantMode=\(mode.rawValue). Transcript can continue if you switch mode before the next turn."
+          "Used Dynamic Profile with SessionProperty assistantMode=\(mode.rawValue). This demo request used a fresh session."
       }
     } catch {
       errorText = ModelFactory.formatError(error)
@@ -162,7 +161,7 @@ struct ProfilesView: View {
 
 /// Multi-role profile tree. Conditional body re-evaluates when `assistantMode` changes.
 ///
-/// BETA: recheck Profile / DynamicProfile / SessionPropertyKey each Xcode 27 drop.
+/// Uses the released OS 27 Profile / DynamicProfile / SessionPropertyKey API.
 struct DemoAssistantProfiles: LanguageModelSession.DynamicProfile {
   let freeAgent: OpenRouterLanguageModel
   let paidDeep: OpenRouterLanguageModel

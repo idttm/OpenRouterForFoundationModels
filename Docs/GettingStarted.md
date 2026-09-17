@@ -2,7 +2,7 @@
 
 Use any OpenRouter model through Apple’s Foundation Models `LanguageModelSession` API — streaming, guided generation, and tool calling use the same session surface as on-device models.
 
-> **Beta.** This package targets the **OS 27** server-side language model APIs. APIs may change across Xcode 27 betas.
+> **OS 27.** Targets the released Foundation Models server-side language model APIs on OS 27. Requires Xcode 27. The package remains an early **0.x** release; see [compatibility evidence](./Testing.md) for tested platforms and limits.
 
 ## Requirements
 

@@ -58,7 +58,7 @@ enum RequestBuilder {
       reasoning: reasoning
     )
 
-    applySampling(request.generationOptions, to: &req, model: model)
+    try applySampling(request.generationOptions, to: &req, model: model)
 
     let isStructured = request.schema != nil
     if let schema = request.schema {
@@ -92,18 +92,44 @@ enum RequestBuilder {
         )
 
       case .response(let r):
-        messages.append(Message(role: .assistant, content: .text(text(of: r.segments))))
+        let content = text(of: r.segments)
+        // Reasoning, response and tool-call entries can arrive in either order
+        // within one assistant turn. Keep their context on the same message.
+        if let last = messages.indices.last, messages[last].role == .assistant {
+          let previous: String
+          if case .text(let value) = messages[last].content {
+            previous = value
+          } else {
+            previous = ""
+          }
+          messages[last].content = .text(
+            [previous, content].filter { !$0.isEmpty }.joined(separator: "\n\n")
+          )
+        } else {
+          messages.append(Message(role: .assistant, content: .text(content)))
+        }
 
       case .reasoning(let r):
-        // Replay reasoning on the previous assistant turn when possible.
         let thought = text(of: r.segments, separator: "")
-        if let last = messages.indices.last, messages[last].role == .assistant {
-          messages[last].reasoning =
-            (messages[last].reasoning.map { $0 + thought } ?? thought)
-        } else if !thought.isEmpty {
-          messages.append(
-            Message(role: .assistant, content: .text(""), reasoning: thought)
-          )
+        // Only replay OpenRouter's own payload. Signatures from other model
+        // executors have no universal mapping to provider-specific wire blocks.
+        let details: [JSONValue]?
+        if let stored = r.metadata[EventTranslator.reasoningDetailsMetadataKey],
+          case .array(let values) = JSONValue.parsed(stored.jsonString) {
+          details = values
+        } else {
+          details = nil
+        }
+        guard !thought.isEmpty || details?.isEmpty == false else { continue }
+        if messages.last?.role != .assistant {
+          messages.append(Message(role: .assistant, content: .text("")))
+        }
+        let last = messages.index(before: messages.endIndex)
+        if !thought.isEmpty {
+          messages[last].reasoning = (messages[last].reasoning ?? "") + thought
+        }
+        if let details {
+          messages[last].reasoningDetails = (messages[last].reasoningDetails ?? []) + details
         }
 
       case .toolCalls(let calls):
@@ -251,7 +277,7 @@ enum RequestBuilder {
     _ options: GenerationOptions,
     to req: inout ChatCompletionRequest,
     model: OpenRouterModel
-  ) {
+  ) throws {
     guard model.capabilities.samplingParams else { return }
     req.temperature = options.temperature
 
@@ -260,12 +286,24 @@ enum RequestBuilder {
     switch mode.kind {
     case .greedy:
       req.temperature = 0
-    case .randomTopK(let k, _):
+    case .randomTopK(let k, let seed):
       req.topK = k
-    case .randomProbabilityThreshold(let p, _):
+      req.seed = try wireSeed(seed)
+    case .randomProbabilityThreshold(let p, let seed):
       req.topP = p
+      req.seed = try wireSeed(seed)
     @unknown default:
       break
     }
+  }
+
+  private static func wireSeed(_ seed: UInt64?) throws -> Int? {
+    guard let seed else { return nil }
+    guard let value = Int(exactly: seed) else {
+      throw OpenRouterError.unsupportedCapability(
+        "OpenRouter sampling seeds must fit in a signed 64-bit integer."
+      )
+    }
+    return value
   }
 }
