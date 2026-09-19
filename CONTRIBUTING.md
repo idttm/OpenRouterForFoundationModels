@@ -50,7 +50,7 @@ Use short, focused commits. Do **not** commit API keys, `.env` / `secrets/`, `.b
 
 ### Public repository policy
 
-Do not publish credentials, local agent instructions/configuration, orchestration or harness tooling, prompts, internal audit/review records, machine-specific details, or execution logs. These must remain untracked and ignored. Review the exact staged files and release artifacts before every push. See [Docs/Publishing.md](Docs/Publishing.md).
+Do not publish credentials, local agent instructions/configuration, orchestration or harness tooling, prompts, internal audit/review records, machine-specific details, or execution logs. These must remain untracked and ignored. Review the exact staged files and release artifacts before every push. Run `python3 .github/scripts/check_publication.py --staged` before committing and `python3 .github/scripts/check_publication.py --history` before pushing. See [Docs/Publishing.md](Docs/Publishing.md).
 
 ## PR checklist
 

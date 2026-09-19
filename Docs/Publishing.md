@@ -12,7 +12,7 @@ Before every push, review the exact staged diff and filenames. Ignore rules do n
 
 1. Update the changelog and package version strings.
 2. Run the offline package tests and relevant platform/demo builds described in [Testing.md](Testing.md).
-3. Review the public diff for secrets and private operational material.
+3. Review the public diff for secrets and private operational material. Run `python3 .github/scripts/check_publication.py --staged` before committing and `python3 .github/scripts/check_publication.py --history` before pushing.
 4. Push the reviewed commit and check CI.
 5. Create an annotated SemVer tag and publish a GitHub Release from that tag.
 6. Verify that a fresh SwiftPM consumer resolves and builds the published version.

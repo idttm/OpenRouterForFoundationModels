@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## 0.1.2 — 2026-09-19
+
+- Limit published contents to the package, public tests, examples, and contributor documentation.
+- Add publication rules, ignore patterns, and automated checks for private files and credential patterns.
+- Keep the OS 27 and OpenRouter fixes from 0.1.1; no public API changes.
+
+
 ## 0.1.1 — 2026-09-17
 
 ### Package

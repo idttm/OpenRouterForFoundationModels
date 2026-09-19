@@ -79,9 +79,8 @@ swift build
 swift test --skip LiveOpenRouter
 ```
 
-The workflow uses the `xcode-27` runner image and requires the full offline suite plus supported device SDK and demo builds. It records toolchain/runtime versions; the hosted image is currently a preview, so local released-SDK evidence is recorded separately in [Testing.md](Testing.md). No test/build step uses `continue-on-error`. Live tests are never run in CI (no API keys).
+The workflow uses the `xcode-27` runner image and requires the full offline suite plus supported device SDK and demo builds. It records toolchain/runtime versions; the hosted image is currently a preview, so inspect the recorded toolchain when interpreting its results. No test/build step uses `continue-on-error`. Live tests are never run in CI (no API keys).
 
 The CI demo build requires the iOS 27 SDK.
 
 Bridge unit tests and demo **run** need OS 27 runtime; compile against the 27 SDK can succeed earlier in some setups, but this project standardizes on **27 everywhere**.
-
