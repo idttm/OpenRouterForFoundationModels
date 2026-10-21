@@ -23,6 +23,8 @@ public struct OpenRouterLanguageModel: Sendable {
   public let plugins: [OpenRouterPlugin]
   public let appAttribution: AppAttribution?
   public let strictCapabilities: Bool
+  /// Custom HTTP transport (scripted tests, host networking); `nil` uses `URLSession`.
+  public let transport: OpenRouterTransportHandle?
   let authMode: AuthMode
 
   public static let defaultBaseURL = URL(string: "https://openrouter.ai/api/v1")!
@@ -37,9 +39,14 @@ public struct OpenRouterLanguageModel: Sendable {
   ///   - provider: Provider routing preferences (`sort`, `zdr`, `only`, …).
   ///   - plugins: OpenRouter server-side plugins (`web`, …).
   ///   - appAttribution: Optional `HTTP-Referer` / `X-OpenRouter-Title`.
-  ///   - strictCapabilities: When true, unsupported guided generation / forced
-  ///     reasoning throw instead of silently dropping.
+  ///   - strictCapabilities: When true, a request that needs a capability the
+  ///     model's declared capabilities lack (tools, images, structured output,
+  ///     a fixed `reasoning:`) throws `LanguageModelError.unsupportedCapability`
+  ///     instead of silently dropping it. Framework reasoning *hints* are always
+  ///     dropped quietly. Id-only models allow everything (see ``OpenRouterModel``).
   ///   - baseURL: Override for proxies (use with ``AuthMode/proxied``).
+  ///   - transport: Custom HTTP transport. `nil` (default) uses `URLSession`.
+  ///     Pass a scripted transport to run sessions in tests without a network.
   public init(
     name: OpenRouterModel,
     auth: AuthMode,
@@ -50,8 +57,10 @@ public struct OpenRouterLanguageModel: Sendable {
     appAttribution: AppAttribution? = nil,
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
-    timeout: TimeInterval = 120
+    timeout: TimeInterval = 120,
+    transport: (any OpenRouterHTTPTransport)? = nil
   ) {
+    self.transport = transport.map(OpenRouterTransportHandle.init)
     self.model = name
     self.authMode = auth
     self.fixedReasoning = reasoning
@@ -66,10 +75,12 @@ public struct OpenRouterLanguageModel: Sendable {
 
   /// Convenience: raw model id string.
   ///
-  /// Capabilities default to ``OpenRouterModel/Capabilities/unknown`` — fine
-  /// for quick experiments, but for free models (or any hand-typed id) prefer
-  /// ``OpenRouterModelCatalog/resolve(id:refreshIfNeeded:)`` then pass the
-  /// resolved ``OpenRouterModel`` so tool/reasoning support is honest.
+  /// An id-only model gets ``OpenRouterModel/Capabilities/permissiveUnknown``:
+  /// tools, reasoning, structured output and images are sent and OpenRouter
+  /// decides, so `strictCapabilities` never rejects the first call. For pickers
+  /// and UI that must be honest about a model, resolve it with
+  /// ``OpenRouterModelCatalog/resolve(id:refreshIfNeeded:)`` and pass the
+  /// resolved ``OpenRouterModel`` (its capabilities are then authoritative).
   public init(
     name: String,
     auth: AuthMode,
@@ -80,7 +91,8 @@ public struct OpenRouterLanguageModel: Sendable {
     appAttribution: AppAttribution? = nil,
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
-    timeout: TimeInterval = 120
+    timeout: TimeInterval = 120,
+    transport: (any OpenRouterHTTPTransport)? = nil
   ) {
     self.init(
       name: OpenRouterModel(id: name),
@@ -92,7 +104,8 @@ public struct OpenRouterLanguageModel: Sendable {
       appAttribution: appAttribution,
       strictCapabilities: strictCapabilities,
       baseURL: baseURL,
-      timeout: timeout
+      timeout: timeout,
+      transport: transport
     )
   }
 
@@ -109,7 +122,8 @@ public struct OpenRouterLanguageModel: Sendable {
     appAttribution: AppAttribution? = nil,
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
-    timeout: TimeInterval = 120
+    timeout: TimeInterval = 120,
+    transport: (any OpenRouterHTTPTransport)? = nil
   ) {
     let resolvedReasoning = reasoning ?? (applySuggestedReasoning ? catalogModel.suggestedReasoning : nil)
     self.init(
@@ -122,7 +136,8 @@ public struct OpenRouterLanguageModel: Sendable {
       appAttribution: appAttribution,
       strictCapabilities: strictCapabilities,
       baseURL: baseURL,
-      timeout: timeout
+      timeout: timeout,
+      transport: transport
     )
   }
 
@@ -156,7 +171,8 @@ extension OpenRouterLanguageModel: LanguageModel {
       plugins: plugins,
       appAttribution: appAttribution,
       strictCapabilities: strictCapabilities,
-      timeout: timeout
+      timeout: timeout,
+      transport: transport
     )
   }
 }

@@ -20,6 +20,9 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
     public let appAttribution: AppAttribution?
     public let strictCapabilities: Bool
     public let timeout: TimeInterval
+    /// Custom HTTP transport; `nil` uses `URLSession`. Part of the executor's
+    /// identity, so a model with its own transport gets its own executor.
+    public let transport: OpenRouterTransportHandle?
 
     public init(
       model: OpenRouterModel,
@@ -31,7 +34,8 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       plugins: [OpenRouterPlugin] = [],
       appAttribution: AppAttribution? = nil,
       strictCapabilities: Bool = true,
-      timeout: TimeInterval
+      timeout: TimeInterval,
+      transport: OpenRouterTransportHandle? = nil
     ) {
       self.model = model
       self.baseURL = baseURL
@@ -43,6 +47,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       self.appAttribution = appAttribution
       self.strictCapabilities = strictCapabilities
       self.timeout = timeout
+      self.transport = transport
     }
   }
 
@@ -51,6 +56,10 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
 
   public init(configuration: Configuration) throws {
     try EndpointPolicy.validateBaseURL(configuration.baseURL, for: configuration.authMode)
+    if let handle = configuration.transport {
+      self.init(configuration: configuration, transport: HostTransportAdapter(base: handle.transport))
+      return
+    }
     let sessionConfig = URLSessionConfiguration.default
     sessionConfig.timeoutIntervalForRequest = configuration.timeout
     self.init(
