@@ -14,7 +14,15 @@ import Testing
 /// ```
 ///
 /// Never commit API keys.
-@Suite("LiveOpenRouter", .serialized)
+@Suite(
+  "LiveOpenRouter",
+  .serialized,
+  .enabled(
+    if: ProcessInfo.processInfo.environment["OPENROUTER_API_KEY"]?
+      .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+    "Set OPENROUTER_API_KEY to run live tests."
+  )
+)
 struct LiveOpenRouterTests {
   /// Prefer small free chat models; skip routers / non-chat free rows when possible.
   private static let preferredFreeIDs: [String] = [
@@ -157,18 +165,14 @@ struct LiveOpenRouterTests {
       }
     }
 
-    if let successModel {
-      // Soft assert — recorded for log; free tier is enough if any candidate works.
-      _ = successModel
-      #expect(true)
-    } else {
-      Issue.record(
-        Comment(
-          rawValue:
-            "All free/cheap stream attempts failed (upstream free tier). Last: \(lastError ?? "none")"
-        )
+    // Free tier is enough if any candidate streams a non-empty answer.
+    #expect(
+      successModel != nil,
+      Comment(
+        rawValue:
+          "All free/cheap stream attempts failed (upstream free tier). Last: \(lastError ?? "none")"
       )
-    }
+    )
   }
 
   @Test func liveRejectsAPIKeyWithEvilBaseURL() throws {

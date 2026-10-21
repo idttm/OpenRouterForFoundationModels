@@ -4,6 +4,44 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- A model given only by its id (`OpenRouterLanguageModel(name: "vendor/model", …)`, `OpenRouterModel(id:)`, string literals, `.auto`, `.free`) now gets `Capabilities.permissiveUnknown`, so the README quick start no longer throws on reasoning, tools or structured output under `strictCapabilities`. Capabilities passed explicitly, and catalog capabilities, stay authoritative; `resolveIfPresent` still returns `.unknown` for ids the catalog does not know.
+- Framework reasoning hints (`.reasoningLevel`) on a model without reasoning are dropped instead of throwing; only a fixed `reasoning:` is enforced.
+- Tool calls and tool results are always sent in pairs: a call without a result, a result without its call (for example after the host trims an editable iOS 27 transcript), and repeated ids are dropped before the request is sent. Tool-only assistant messages are sent without `content`.
+- Streamed tool calls are announced once their id and name are known, so a late id no longer creates two calls; a call without any id runs under one local id.
+- `reasoning_details` fragments are merged by `index` and stored twice per step instead of being re-encoded on every delta.
+- A tool step no longer creates an empty response entry in the transcript.
+
+### Changed
+
+- Errors are Foundation Models errors where the SDK has a case: capability gates throw `LanguageModelError.unsupportedCapability` (was `OpenRouterError.unsupportedCapability`; structured output was `unsupportedGenerationGuide`), `finish_reason: content_filter` and moderation 403s throw `.guardrailViolation`, 408 and timeout codes throw `.timeout`, and 429 throws `.rateLimited` with `resetDate` read from `Retry-After` (seconds or HTTP date) or `X-RateLimit-Reset`. Credentials, credits, other 403/404, 5xx and network failures stay `OpenRouterError`.
+- Usage is reported once per step, at its end, on the entry kind of the step. Cost moved into usage metadata.
+
+### Added
+
+- `OpenRouterErrorMetadata` keys and `LanguageModelError.openRouterError` / `.openRouterStatusCode`: every mapped error keeps the corresponding `OpenRouterError`, status, error code, `Retry-After` seconds and moderation reasons.
+- `OpenRouterUsageMetadata`: per-step `cost`, the running `turnCost` over tool rounds, `upstreamCost` (`cost_details.upstream_inference_cost`), `isBYOK`, `cacheWriteTokens`, `model` and `generationID` in usage metadata; `costOfTurn(from:)` and `totalCost(in:)`. Foundation Models sums tokens into `session.usage` but keeps no metadata there, so each step also records its cost on its transcript entry.
+- `OpenRouterHTTPTransport` and a `transport:` parameter on every `OpenRouterLanguageModel` initializer; the transport rides in `OpenRouterExecutor.Configuration` as an `OpenRouterTransportHandle` (hashed by identity), so the framework builds the normal executor with it.
+- `ScriptedOpenRouterTransport` (`@_spi(Testing)`): scripted replies and recorded requests for host tests without a network.
+
+### Tests
+
+- Session suites now run on the public transport hook (no test-only forwarding executor) and assert `tool_call_id` replay, parallel calls, trimmed transcripts, usage and cost over two rounds, merged reasoning replay and error mapping per status. Event translation is asserted by value. Vacuous assertions were replaced. Live tests are disabled, not failed, without `OPENROUTER_API_KEY`.
+
+### Known SDK behaviour
+
+- `LanguageModelError.ContextSizeExceeded.init(…metadata:)` drops its metadata argument on the 27.x SDK; the package assigns the property after construction.
+
+### Deferred
+
+- Schema fidelity: property order, numeric / array / pattern guides, `strict` only when every property is required, schema name from `GenerationSchema.name`.
+- Prompt caching (`cache_control`) and sticky routing (`session_id`); per-request options through `request.metadata`; automatic `provider.require_parameters`.
+- Retries with backoff before the first byte.
+- Server tools (`openrouter:web_search`, …) and `url_citation` annotations; the docs still describe the deprecated `web` plugin.
+- Image downscaling, JPEG, `detail`, URL passthrough and labels.
+- Context sizes parsed from error messages; `finish_reason: length` as an error.
+
 ## 0.1.2 — 2026-09-19
 
 - Limit published contents to the package, public tests, examples, and contributor documentation.

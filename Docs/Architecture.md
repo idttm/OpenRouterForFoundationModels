@@ -70,11 +70,12 @@ OpenRouterExecutor.respond(to:streamingInto:)
    - prompts → user (text / image parts)  
    - responses → assistant  
    - reasoning → assistant `reasoning` field when replaying  
-   - tool calls / tool outputs → OpenAI-style tool messages  
-4. **Capability gates** (`strictCapabilities`, default `true`):
-   - Tools without `toolCalling` → throw (or drop if non-strict)  
-   - Images without `vision` → throw (or strip if non-strict)  
-   - Schema without `guidedGeneration` → throw `LanguageModelError.unsupportedGenerationGuide` (or omit if non-strict)  
+   - tool calls / tool outputs → OpenAI-style tool messages (`Transcript.ToolCall.id` is the `tool_call_id`; the framework returns it as `ToolOutput.id`)  
+   - **pairing repair**: every assistant `tool_calls` entry must be answered by a `tool` message with the same id directly after it. A call without a result (e.g. the host trimmed the transcript) is dropped, an assistant left with no calls and no text is dropped, and a result whose call is not in the assistant message just before it is dropped. A tool-only assistant message is sent without `content`.  
+4. **Capability gates** (`strictCapabilities`, default `true`) on the model's *declared* capabilities (id-only models allow everything):
+   - Tools without `toolCalling` → throw `LanguageModelError.unsupportedCapability(.toolCalling)` (or drop if non-strict)  
+   - Images without `vision` → throw `.unsupportedCapability(.vision)` (or strip if non-strict)  
+   - Schema without `guidedGeneration` → throw `.unsupportedCapability(.guidedGeneration)` (or omit if non-strict)  
 5. **ReasoningPolicy** resolves fixed model reasoning, framework hints, and catalog support into the wire `reasoning` object.
 6. **OpenRouterClient** POSTs SSE to `/api/v1/chat/completions` with auth headers (Bearer for apiKey via client config; sanitized proxy headers for `.proxied`).
 7. **EventTranslator** turns OpenAI-style deltas into channel events (order below).
@@ -82,10 +83,11 @@ OpenRouterExecutor.respond(to:streamingInto:)
 
 ### EventTranslator order
 
-1. Metadata (resolved model id, request id)  
-2. Usage (prompt tokens when known)  
-3. Reasoning / text / tool_call deltas  
-4. Final usage (including cost when OpenRouter sends it)  
+1. Reasoning / text / tool-call deltas as they arrive. A tool call is announced once its id **and** name are known; earlier argument fragments are buffered, so the framework sees one call per provider call. A call whose id never arrives runs under a local `call_<index>_<random>` id.  
+2. `reasoning_details`: stored when the first block arrives (so the reasoning entry precedes the answer) and once more at the end, merged by `index` (`text`, `summary`, `data`, `signature` concatenated). Linear work, not a re-encode per delta.  
+3. At the end of the step: entry metadata (model, generation id, cost, BYOK) and usage (tokens + cost, turn total, upstream cost, cache writes). A tool step reports on the tool-calls entry and creates no empty response entry; a text step reports on the response entry.  
+
+Foundation Models keeps only the last `updateUsage` of a step and sums token counts across steps into `session.usage`; it does not carry usage metadata into `session.usage`, and `response.usage` is the last step's usage. The turn total therefore comes from the transcript: each step's cost is recorded on its entry, and the executor adds the cost of the steps after the last prompt (`OpenRouterUsageMetadata`).
 
 Empty streams and excessively malformed SSE fail instead of completing as silent success (`OpenRouterError.emptyStream` or mapped upstream errors).
 
@@ -110,7 +112,8 @@ Unit tests use an internal `GenerationEventSink` / recording actor because the l
 
 | Construction | Capabilities |
 | --- | --- |
-| Hand-typed id / string literal | `capabilities == .unknown` (all false) — safe defaults |
+| Hand-typed id / string literal / `.auto` / `.free` | `capabilities == .permissiveUnknown` — everything is sent, OpenRouter decides |
+| Explicit `capabilities:` | Authoritative for the strict gates |
 | Catalog descriptor | Derived from `supported_parameters` + modalities + reasoning info |
 | `resolve` | Catalog-backed or throw |
 | `resolveIfPresent` | Catalog-backed, or soft unknown **only** for missing id; transport errors rethrow |
@@ -149,7 +152,7 @@ Internal `ReasoningPolicy` produces the OpenRouter `reasoning` JSON field.
 
 | Situation | Strict | Non-strict |
 | --- | --- | --- |
-| Model does not advertise reasoning | Throw `unsupportedCapability` if forced | Omit reasoning |
+| Model does not advertise reasoning | Throw `LanguageModelError.unsupportedCapability(.reasoning)` for a fixed `reasoning:`; framework hints are omitted | Omit reasoning |
 | Effort not in `supportedEfforts` | Clamp; throw if forced and no clamp match | Clamp / pass-through |
 | Disable when `mandatory` | Throw if forced disable | Fall back to default effort |
 | `maxTokens` budget | Sent when requested | Same |

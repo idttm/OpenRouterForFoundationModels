@@ -30,7 +30,8 @@ Server-side `LanguageModel` backed by OpenRouter Chat Completions.
 | `fixedReasoning` | Fixed `OpenRouterReasoning?` (wins over framework hints) |
 | `plugins` | OpenRouter server plugins |
 | `appAttribution` | Optional referer / title headers |
-| `strictCapabilities` | Default `true` — unsupported tools/vision/guided/reasoning throw |
+| `strictCapabilities` | Default `true` — a request needing a capability the model's declared capabilities lack (tools, images, schema, fixed `reasoning:`) throws `LanguageModelError.unsupportedCapability`; framework reasoning hints are dropped quietly |
+| `transport` | `OpenRouterTransportHandle?` — custom HTTP transport, `nil` = `URLSession` |
 | `uiConfiguration` | `ModelUIConfiguration` for the underlying model |
 | `capabilities` | Foundation Models capability set from catalog flags |
 | `executorConfiguration` | `OpenRouterExecutor.Configuration` |
@@ -50,11 +51,12 @@ init(
   appAttribution: AppAttribution? = nil,
   strictCapabilities: Bool = true,
   baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
-  timeout: TimeInterval = 120
+  timeout: TimeInterval = 120,
+  transport: (any OpenRouterHTTPTransport)? = nil
 )
 
-// Raw id string → capabilities default to .unknown
-init(name: String, auth: AuthMode, …)
+// Raw id string → id-only model, capabilities .permissiveUnknown
+init(name: String, auth: AuthMode, …, transport: (any OpenRouterHTTPTransport)? = nil)
 
 // Catalog-backed; optional applySuggestedReasoning when reasoning is nil
 init(
@@ -74,12 +76,47 @@ Conforms to `LanguageModel` with `Executor == OpenRouterExecutor`.
 
 | Member | Description |
 | --- | --- |
-| `Configuration` | `Hashable` key: model, baseURL, auth, fallbacks, provider, reasoning, plugins, attribution, strict, timeout |
-| `init(configuration:)` | Validates endpoint policy; builds URLSession client |
+| `Configuration` | `Hashable` key: model, baseURL, auth, fallbacks, provider, reasoning, plugins, attribution, strict, timeout, transport |
+| `init(configuration:)` | Validates endpoint policy; uses the configuration's transport, else a `URLSession` client |
 | `prewarm(model:transcript:)` | No-op |
 | `respond(to:model:streamingInto:)` | Build → stream SSE → channel events |
 
 Apps normally never construct the executor directly; the framework creates one per unique `Configuration`.
+
+### `OpenRouterHTTPTransport`, `OpenRouterTransportHandle`
+
+```swift
+public protocol OpenRouterHTTPTransport: Sendable {
+  func data(for request: URLRequest) async throws -> (Data, URLResponse)
+  func bytes(for request: URLRequest) async throws -> (AsyncThrowingStream<UInt8, Error>, URLResponse)
+}
+```
+
+Pass one as `transport:` to any `OpenRouterLanguageModel` initializer. The model wraps it in an `OpenRouterTransportHandle` (hashed by identity) that rides in `OpenRouterExecutor.Configuration`, so the framework builds the normal executor with it. The transport receives the exact `URLRequest` OpenRouter would get (URL, headers including `Authorization`, JSON body).
+
+### `ScriptedOpenRouterTransport` (`@_spi(Testing)`)
+
+```swift
+@_spi(Testing) import OpenRouterForFoundationModels
+
+let transport = ScriptedOpenRouterTransport(replies: [
+  .sse([#"{"choices":[{"delta":{"content":"hi"}}]}"#]),        // 200, data: frames + [DONE]
+  .error(status: 429, body: #"{"error":{"message":"slow"}}"#, headers: ["Retry-After": "5"]),
+])
+let model = OpenRouterLanguageModel(name: "openai/gpt-5-mini", auth: .apiKey("test"), transport: transport)
+let session = LanguageModelSession(model: model, tools: tools)
+_ = try await session.respond(to: "…")
+let first: [String: any Sendable] = try await transport.requestJSON(at: 0)
+```
+
+| Member | Description |
+| --- | --- |
+| `init(replies:)`, `enqueue(_:)` | Script replies, served in order |
+| `Reply(statusCode:headers:body:)`, `.sse(_:headers:)`, `.error(status:body:headers:)` | One HTTP reply |
+| `requests` / `requestBodies` | Every `URLRequest` / body the executor sent |
+| `requestJSON(at:)` | Body of request *n* as a dictionary |
+| `remainingReplyCount` | Replies not yet served |
+| `RepliesExhausted` | Thrown when the executor asks for more replies than scripted |
 
 ---
 
@@ -152,8 +189,10 @@ OpenRouterModel.Capabilities(
   toolCalling, guidedGeneration, vision, video, audio,
   fileInput, samplingParams, reasoning
 )
-// .unknown — all false (safe hand-typed default)
-// .permissiveUnknown — optimistic when you intentionally skip catalog
+// .permissiveUnknown — what an id-only model gets: tools, guided output, images,
+//                      sampling and reasoning are sent; OpenRouter decides
+// .unknown — all false; authoritative when passed explicitly
+//            (resolveIfPresent returns it for ids the catalog does not know)
 ```
 
 **Shortcuts**
@@ -173,6 +212,8 @@ OpenRouterModel.Capabilities(
 | `uiConfiguration` | `ModelUIConfiguration` snapshot |
 
 `ExpressibleByStringLiteral` → `OpenRouterModel(id:)`.
+
+`capabilities` defaults to `nil` in `init(id:…)`: an id-only model gets `.permissiveUnknown`. Capabilities passed explicitly and catalog-derived capabilities are authoritative for the strict gates.
 
 ### `OpenRouterModelCatalog` (actor)
 
@@ -271,7 +312,7 @@ Apps should handle this type and Foundation Models’ `LanguageModelError` — n
 | `.missingOrInvalidCredential` | Missing / rejected API key |
 | `.insufficientCredits` | Payment / credits |
 | `.fallbacksExhausted(message:)` | Fallback chain failed |
-| `.unsupportedCapability(String)` | Tools, vision, reasoning, etc. blocked |
+| `.unsupportedCapability(String)` | A request option OpenRouter cannot take (e.g. a seed outside Int64). Capability gates throw `LanguageModelError.unsupportedCapability` and carry this case in their metadata |
 | `.invalidEndpoint(String)` | baseURL / auth policy violation |
 | `.http(status:message:)` | HTTP failure (sanitized message) |
 | `.emptyStream` | SSE finished with no usable content |
@@ -281,15 +322,49 @@ Apps should handle this type and Foundation Models’ `LanguageModelError` — n
 
 `OpenRouterError.sanitize(_:)` redacts credential-shaped substrings (`sk-or-…`, Bearer tokens, etc.).
 
-`ErrorMapper` (internal) also maps:
+`ErrorMapper` (internal) maps to Foundation Models errors wherever the SDK has a case:
 
 | Source | Public error |
 | --- | --- |
-| Rate limit | `LanguageModelError.rateLimited` |
-| Context length | `LanguageModelError.contextSizeExceeded` |
-| `URLError.timedOut` | `LanguageModelError.timeout` |
+| Tools / images / schema / fixed reasoning the model lacks (strict) | `LanguageModelError.unsupportedCapability` (`capability` = `.toolCalling` / `.vision` / `.guidedGeneration` / `.reasoning`) |
+| 429 / rate-limit codes | `LanguageModelError.rateLimited` — `resetDate` from `Retry-After` (seconds or HTTP date), else `X-RateLimit-Reset` |
+| 408, timeout codes, `URLError.timedOut` | `LanguageModelError.timeout` |
+| `finish_reason: content_filter`; 403 with moderation metadata (`reasons` / `flagged_input`) | `LanguageModelError.guardrailViolation` (reasons and provider in metadata; flagged text is not copied) |
+| Context length | `LanguageModelError.contextSizeExceeded` (sizes not parsed: `0`) |
+| 401 / 402 / other 403 / 404 / 5xx / network | `OpenRouterError` as before |
 | `URLError.cancelled` | `CancellationError` |
-| Unsupported guided schema under strict | `LanguageModelError.unsupportedGenerationGuide` |
+
+Every `LanguageModelError` the package throws carries `OpenRouterErrorMetadata` keys in its `metadata`:
+
+| Key / accessor | Value |
+| --- | --- |
+| `underlyingError` / `error.openRouterError` | The `OpenRouterError` this failure corresponds to (e.g. `.http(status: 429, …)`) |
+| `statusCode` / `error.openRouterStatusCode` | HTTP status, or the numeric in-stream error code |
+| `errorCode` | OpenRouter / provider error code text |
+| `retryAfterSeconds` | `Retry-After` seconds (rate limits) |
+| `moderationReasons`, `providerName` | Moderation details (guardrail violations) |
+
+## Usage and cost
+
+`OpenRouterUsageMetadata` holds the usage-metadata keys and two helpers. Measured Foundation Models behaviour: `session.usage` sums token counts over every step (tool rounds included) but keeps no metadata; `response.usage` is the last step's usage only. So each step reports its own figures and the last step of a turn carries the turn total.
+
+| Key | Where | Value |
+| --- | --- | --- |
+| `cost` | usage metadata + the step's transcript entry | This step's cost (`Double`) |
+| `turnCost` | usage metadata | Every step since the last prompt, this one included |
+| `upstreamCost` | usage metadata | `cost_details.upstream_inference_cost` |
+| `isBYOK` | usage metadata + entry | `Bool` |
+| `cacheWriteTokens` | usage metadata | Prompt-cache tokens written |
+| `model`, `generationID` | usage metadata + entry | Served model id, OpenRouter generation id |
+
+```swift
+let response = try await session.respond(to: "…")
+OpenRouterUsageMetadata.costOfTurn(from: response.usage)      // all tool rounds of this turn
+OpenRouterUsageMetadata.totalCost(in: session.transcript)    // session total (untrimmed transcript)
+session.usage.input.totalTokenCount                          // tokens, summed by the framework
+```
+
+A tool step reports on its `Transcript.ToolCalls` entry (the first call's metadata) and creates no empty response entry; a text step reports on its `Transcript.Response`.
 
 ---
 
@@ -329,7 +404,8 @@ These are package-internal but important for architecture docs and tests:
 | `EventTranslator` | SSE `StreamChunk` → generation channel events |
 | `ReasoningPolicy` | Fixed / framework / catalog → wire `reasoning` |
 | `ErrorMapper` | `APIError` / `URLError` → public errors |
-| `GenerationEventSink` | Test-friendly channel abstraction |
+| `GenerationEventSink` / `TranslatedEvent` | Test-friendly channel abstraction; events inspectable by value |
+| `ReasoningDetailsMerger` | Merges streamed `reasoning_details` fragments by `index` |
 
 See [Architecture.md](./Architecture.md).
 

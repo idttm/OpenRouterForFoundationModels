@@ -12,14 +12,16 @@ These are not SemVer major breaks from a published stable line (the package is s
 
 `OpenRouterLanguageModel` defaults to **`strictCapabilities: true`**.
 
-Under strict mode, `RequestBuilder` **throws** when the request asks for something the model does not advertise:
+Under strict mode, `RequestBuilder` **throws** when the request asks for something the model's declared capabilities (catalog or explicit) do not include. An id-only model declares `.permissiveUnknown`, so nothing is gated for it.
 
-| Request needs | Catalog does not advertise | Strict result |
+| Request needs | Capabilities do not include | Strict result (since Unreleased) |
 | --- | --- | --- |
-| Client tools | `toolCalling == false` | `OpenRouterError.unsupportedCapability` |
-| Image parts | `vision == false` | `OpenRouterError.unsupportedCapability` |
-| Guided / `@Generable` schema | `guidedGeneration == false` | `LanguageModelError.unsupportedGenerationGuide` |
-| Forced reasoning | `reasoning == false` (or disallowed disable when mandatory) | `OpenRouterError.unsupportedCapability` |
+| Client tools | `toolCalling == false` | `LanguageModelError.unsupportedCapability(.toolCalling)` |
+| Image parts | `vision == false` | `LanguageModelError.unsupportedCapability(.vision)` |
+| Guided / `@Generable` schema | `guidedGeneration == false` | `LanguageModelError.unsupportedCapability(.guidedGeneration)` |
+| Fixed `reasoning:` | `reasoning == false` (or disallowed disable when mandatory) | `LanguageModelError.unsupportedCapability(.reasoning)` |
+
+Before: `OpenRouterError.unsupportedCapability` (and `unsupportedGenerationGuide` for schemas). The old value is still available as `error.openRouterError`. Framework reasoning hints are never enforced.
 
 Under **non-strict** (`strictCapabilities: false`):
 
@@ -94,7 +96,7 @@ do {
 let model = try await catalog.resolve(id: selectedID)
 ```
 
-Raw `OpenRouterLanguageModel(name: "org/x:free", auth:)` still works but leaves capabilities **unknown** until resolve.
+Raw `OpenRouterLanguageModel(name: "org/x:free", auth:)` works and sends everything (`.permissiveUnknown`); resolve when you need honest capabilities.
 
 ---
 

@@ -149,7 +149,7 @@ let soft = try await catalog.resolveIfPresent(id: typedByUser)
 let model = OpenRouterLanguageModel(catalogModel: resolved, auth: .apiKey(key))
 ```
 
-Raw `OpenRouterLanguageModel(name: "…:free", …)` still compiles, but capabilities stay **unknown** until you resolve. Prefer catalog-backed construction for free models. Details: [CatalogAndFreeModels.md](./CatalogAndFreeModels.md).
+Raw `OpenRouterLanguageModel(name: "…:free", …)` works: an id-only model sends tools, reasoning and schemas and OpenRouter decides. Resolve when the UI must be honest about capabilities. Prefer catalog-backed construction for free models. Details: [CatalogAndFreeModels.md](./CatalogAndFreeModels.md).
 
 ## Authentication modes
 

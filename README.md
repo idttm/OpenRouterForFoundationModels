@@ -45,6 +45,8 @@ let response = try await session.respond(to: "Plan a 4-day trip to Buenos Aires.
 print(response.content)
 ```
 
+A model given only by its id allows tools, reasoning, structured output and images: the request goes out and OpenRouter decides. Capabilities from the catalog, or passed explicitly, are authoritative: with `strictCapabilities` (the default) a request that needs a capability they lack throws `LanguageModelError.unsupportedCapability` before any network call.
+
 Full walkthrough (free models, auth modes, env key): **[Docs/GettingStarted.md](Docs/GettingStarted.md)**.  
 Documentation index: **[Docs/README.md](Docs/README.md)**.
 
@@ -109,7 +111,7 @@ let soft = try await catalog.resolveIfPresent(id: typedByUser)
 let model = OpenRouterLanguageModel(catalogModel: resolved, auth: .apiKey(key))
 ```
 
-Raw `OpenRouterLanguageModel(name: "…:free", …)` still works, but capabilities stay **unknown** until you resolve — safer than inventing tool support. By default, `strictCapabilities` is **true** and unsupported tools/vision/guided output throw early instead of failing as opaque upstream errors.
+Raw `OpenRouterLanguageModel(name: "…:free", …)` works too: an id-only model sends tools, reasoning and schemas and lets OpenRouter answer (a model without tool support then fails upstream). Resolve first when the UI must be honest about what a model can do. A resolved model's capabilities are authoritative: with `strictCapabilities` (default **true**) unsupported tools, images, structured output or a fixed `reasoning:` throw `LanguageModelError.unsupportedCapability` early instead of failing as opaque upstream errors. `resolveIfPresent` returns `.unknown` (nothing allowed) for ids the catalog does not know.
 
 Keep the catalog actor shared across the app. For a **single fixed model**, create `OpenRouterLanguageModel` + `LanguageModelSession` once. To **swap models mid-conversation** without dropping transcript, use Apple’s Dynamic Profiles (below).
 
@@ -195,7 +197,7 @@ func twoTurns(
 }
 ```
 
-The deep model must advertise reasoning support when using `.reasoningLevel(.deep)`.
+`.reasoningLevel(.deep)` is a hint: a model that does not advertise reasoning ignores it.
 A fixed `reasoning:` on a model value takes precedence over this profile hint.
 The demo's Profiles screen demonstrates profile construction; its requests start
 fresh sessions, so use the retained-session pattern above for a continuing chat.
@@ -242,6 +244,52 @@ OpenRouterLanguageModel(name: id, auth: auth, reasoning: .disabled)
 ```
 
 Effort is clamped to each model’s `reasoning.supportedEfforts` from the catalog. Models that hide chain-of-thought still accept effort; visible reasoning text may be empty.
+
+## Errors
+
+Failures arrive as Foundation Models errors wherever the SDK has a case, so code written for Apple's models handles OpenRouter the same way:
+
+| Failure | Thrown as |
+| --- | --- |
+| Tools / images / schema / fixed reasoning the model's capabilities lack | `LanguageModelError.unsupportedCapability` |
+| 429 | `LanguageModelError.rateLimited` (`resetDate` from `Retry-After`) |
+| 408, timeouts | `LanguageModelError.timeout` |
+| `content_filter`, moderation 403 | `LanguageModelError.guardrailViolation` |
+| Context too long | `LanguageModelError.contextSizeExceeded` |
+| Bad key, no credits, other 403/404, 5xx, network | `OpenRouterError` |
+
+Each `LanguageModelError` from this package still carries its OpenRouter details: `error.openRouterError` (the `OpenRouterError` it corresponds to) and `error.openRouterStatusCode`. Keys are listed in `OpenRouterErrorMetadata`.
+
+## Usage and cost
+
+`session.usage` sums token counts over every step of the session, tool rounds included. Cost travels in usage metadata (`OpenRouterUsageMetadata`):
+
+```swift
+let response = try await session.respond(to: "Find a flight and book it.")   // several tool rounds
+let turnCost = OpenRouterUsageMetadata.costOfTurn(from: response.usage)      // every round of this turn
+let spent = OpenRouterUsageMetadata.totalCost(in: session.transcript)       // whole session
+```
+
+Foundation Models keeps no metadata in `session.usage` and reports only the last step in `response.usage`, so the last step of each turn carries the turn total, and every step records its cost on its transcript entry.
+
+## Testing your app without a network
+
+Pass a transport to any `OpenRouterLanguageModel` initializer. The framework still builds the real executor, so your tests see the exact request JSON (tool schemas, `tool_call_id`s, reasoning) and can script any reply:
+
+```swift
+@_spi(Testing) import OpenRouterForFoundationModels
+
+let transport = ScriptedOpenRouterTransport(replies: [
+  .sse([#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"weather","arguments":"{\"city\":\"Oslo\"}"}}]},"finish_reason":"tool_calls"}]}"#]),
+  .sse([#"{"choices":[{"delta":{"content":"Sunny."},"finish_reason":"stop"}]}"#]),
+])
+let model = OpenRouterLanguageModel(name: "openai/gpt-5-mini", auth: .apiKey("test"), transport: transport)
+let session = LanguageModelSession(model: model, tools: [WeatherTool()])
+_ = try await session.respond(to: "Weather in Oslo?")
+let second = try await transport.requestJSON(at: 1)   // assistant tool_calls + tool result
+```
+
+Production code can implement `OpenRouterHTTPTransport` too (custom networking); the executor still applies the endpoint policy and headers.
 
 ## Authentication
 
@@ -314,7 +362,7 @@ Requires Xcode 27 and a macOS 27 host.
 
 ```sh
 swift build
-swift test --skip LiveOpenRouter
+swift test   # live tests skip unless OPENROUTER_API_KEY is set
 ```
 
 See [Docs/Testing.md](Docs/Testing.md) for platform builds and optional live tests.
