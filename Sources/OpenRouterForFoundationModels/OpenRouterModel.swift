@@ -4,10 +4,16 @@ import OpenRouterAPI
 /// An OpenRouter model identity and what it accepts.
 ///
 /// Prefer constructing from a live catalog entry (``OpenRouterModelCatalog``)
-/// so capabilities, free status, and reasoning options are accurate. Raw-id
-/// construction is supported for code that hardcodes a model string — call
-/// ``OpenRouterModelCatalog/resolve(id:refreshIfNeeded:)`` when you need honest
-/// tool/reasoning metadata (especially for free models).
+/// so capabilities, free status, and reasoning options are accurate.
+///
+/// A model built from an id alone (`OpenRouterModel(id:)`, a string literal, or
+/// `OpenRouterLanguageModel(name: "vendor/model", …)`) gets
+/// ``Capabilities/permissiveUnknown``: tools, reasoning, structured output and
+/// images are sent and OpenRouter decides. Capabilities you pass explicitly, and
+/// catalog-backed capabilities, are authoritative: with `strictCapabilities`
+/// a request that needs a capability they lack throws before any network call.
+/// Call ``OpenRouterModelCatalog/resolve(id:refreshIfNeeded:)`` when you need
+/// honest metadata for pickers and UI.
 public struct OpenRouterModel: Sendable, Hashable, Identifiable {
   public let id: String
   public let name: String
@@ -29,7 +35,7 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
     name: String? = nil,
     contextLength: Int? = nil,
     pricing: Pricing? = nil,
-    capabilities: Capabilities = .unknown,
+    capabilities: Capabilities? = nil,
     reasoning: ReasoningSupport? = nil,
     supportedParameters: Set<String> = [],
     inputModalities: Set<String> = ["text"],
@@ -41,7 +47,8 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
     self.name = name ?? id
     self.contextLength = contextLength
     self.pricing = pricing
-    self.capabilities = capabilities
+    // Id-only: let the server decide. Explicit capabilities are authoritative.
+    self.capabilities = capabilities ?? .permissiveUnknown
     self.reasoning = reasoning
     self.supportedParameters = supportedParameters
     self.inputModalities = inputModalities
@@ -163,22 +170,24 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
   // MARK: - Curated shortcuts
 
   /// OpenRouter auto router — picks a model for the prompt.
+  ///
+  /// Id-only, so capabilities are ``Capabilities/permissiveUnknown``: the
+  /// router receives tools / schema / reasoning and picks a model for them.
   public static let auto = OpenRouterModel(
     id: "openrouter/auto",
     name: "OpenRouter Auto",
-    capabilities: .unknown,
     isFree: false,
     isCatalogBacked: false
   )
 
   /// OpenRouter free router — routes across free models.
   ///
-  /// Capabilities are unknown until resolved; prefer listing concrete free
-  /// models via ``OpenRouterModelCatalog/models(for:)-7n1y8`` (`.freeChat`).
+  /// Id-only, so capabilities are ``Capabilities/permissiveUnknown``. Many free
+  /// models lack tools or vision; prefer listing concrete free models via
+  /// ``OpenRouterModelCatalog/models(for:)-7n1y8`` (`.freeChat`, `.freeAgent`).
   public static let free = OpenRouterModel(
     id: "openrouter/free",
     name: "OpenRouter Free Router",
-    capabilities: .unknown,
     isFree: true,
     isCatalogBacked: false
   )
@@ -215,11 +224,14 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
       self.reasoning = reasoning
     }
 
-    /// Conservative defaults for a hand-typed id (especially free models).
-    /// Prefer catalog resolution before enabling tools / reasoning in UI.
+    /// Nothing advertised. Passed explicitly it is authoritative: with
+    /// `strictCapabilities`, tools / reasoning / schemas / images throw.
+    /// ``OpenRouterModelCatalog/resolveIfPresent(id:refreshIfNeeded:)`` returns
+    /// it for ids the catalog does not know.
     public static let unknown = Capabilities()
 
-    /// Optimistic defaults when you intentionally skip the catalog.
+    /// Optimistic defaults: what an id-only model gets. Tools, structured
+    /// output, images, sampling and reasoning are sent; OpenRouter decides.
     public static let permissiveUnknown = Capabilities(
       toolCalling: true,
       guidedGeneration: true,

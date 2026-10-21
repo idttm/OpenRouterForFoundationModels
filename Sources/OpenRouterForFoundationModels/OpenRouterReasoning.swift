@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import OpenRouterAPI
 
 /// App-facing reasoning configuration for OpenRouter models.
@@ -39,8 +40,11 @@ enum ReasoningPolicy {
     guard let requested else { return nil }
 
     if !model.capabilities.reasoning {
-      if strict {
-        throw OpenRouterError.unsupportedCapability(
+      // Only a fixed `reasoning:` on the model value is a demand. Framework
+      // hints (`.reasoningLevel`) and catalog defaults are dropped quietly.
+      if strict && requested.force {
+        throw ErrorMapper.unsupported(
+          .reasoning,
           "\(model.id) does not advertise reasoning support."
         )
       }
@@ -126,17 +130,15 @@ enum ReasoningPolicy {
     let support = model.reasoning
 
     if let maxTokens = requested.maxTokens {
-      if let support, !support.supportsMaxTokens, support.supportedEfforts.isEmpty == false {
-        // Map budget → nearest effort via percentages is OpenRouter's job;
-        // still send max_tokens when requested.
-      }
+      // Mapping a budget onto an effort-only model is OpenRouter's job.
       return ReasoningConfig(maxTokens: maxTokens, enabled: true)
     }
 
     if let effort = requested.effort {
       if effort == OpenRouterReasoning.Effort.none, support?.mandatory == true {
         if requested.force && strict {
-          throw OpenRouterError.unsupportedCapability(
+          throw ErrorMapper.unsupported(
+            .reasoning,
             "\(model.id) requires reasoning; cannot disable it."
           )
         }
@@ -146,7 +148,8 @@ enum ReasoningPolicy {
 
       let clamped = clamp(effort, supported: support?.supportedEfforts)
       if clamped == nil, requested.force, strict, support?.supportedEfforts.isEmpty == false {
-        throw OpenRouterError.unsupportedCapability(
+        throw ErrorMapper.unsupported(
+          .reasoning,
           "\(model.id) does not accept effort '\(effort.rawValue)'."
         )
       }

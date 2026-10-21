@@ -19,18 +19,23 @@ import Testing
     )
     let lm = OpenRouterLanguageModel(name: model, auth: .apiKey("k"))
     let caps = lm.capabilities
-    // Framework capabilities bag is opaque; ensure construction does not trap.
-    _ = caps
+    #expect(caps.contains(.toolCalling))
+    #expect(caps.contains(.guidedGeneration))
+    #expect(caps.contains(.vision))
+    #expect(caps.contains(.reasoning))
     #expect(lm.model.isFree)
     #expect(lm.uiConfiguration.supportsTools)
   }
 
-  @Test func stringLiteralModelIsUnknownUntilResolved() {
+  @Test func stringLiteralModelIsIdOnlyAndPermissive() {
     let raw: OpenRouterModel = "org/foo:free"
     #expect(raw.isFree)
     #expect(!raw.isCatalogBacked)
-    #expect(!raw.capabilities.toolCalling)
-    #expect(raw.capabilities == .unknown)
+    #expect(raw.capabilities == .permissiveUnknown)
+    // Explicit capabilities stay authoritative.
+    let explicit = OpenRouterModel(id: "org/foo:free", capabilities: .unknown)
+    #expect(explicit.capabilities == .unknown)
+    #expect(!explicit.capabilities.toolCalling)
   }
 
   @Test func executorConfigurationIsHashable() throws {

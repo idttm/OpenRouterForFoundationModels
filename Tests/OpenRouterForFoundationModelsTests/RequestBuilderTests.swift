@@ -263,13 +263,19 @@ import Testing
 
   @Test func strictThrowsWhenToolsOnNonToolModel() throws {
     let req = makeRequest(entries: [prompt("hi")], tools: [try toolDef()])
-    #expect(throws: OpenRouterError.self) {
+    let error = #expect(throws: LanguageModelError.self) {
       _ = try RequestBuilder.build(
         from: req,
         model: plainModel,
         strictCapabilities: true
       )
     }
+    guard case .unsupportedCapability(let detail)? = error else {
+      Issue.record("expected unsupportedCapability, got \(String(describing: error))")
+      return
+    }
+    #expect(detail.capability == .toolCalling)
+    #expect(error?.openRouterError == .unsupportedCapability(detail.debugDescription))
   }
 
   @Test func nonStrictDropsToolsOnNonToolModel() throws {
@@ -295,9 +301,14 @@ import Testing
   @Test func strictThrowsGuidedGenerationWhenUnsupported() throws {
     let schema = try emptyToolSchema()
     let req = makeRequest(entries: [prompt("plan")], schema: schema)
-    #expect(throws: LanguageModelError.self) {
+    let error = #expect(throws: LanguageModelError.self) {
       _ = try RequestBuilder.build(from: req, model: plainModel, strictCapabilities: true)
     }
+    guard case .unsupportedCapability(let detail)? = error else {
+      Issue.record("expected unsupportedCapability, got \(String(describing: error))")
+      return
+    }
+    #expect(detail.capability == .guidedGeneration)
   }
 
   @Test func nonStrictOmitsSchemaWhenUnsupported() throws {
@@ -365,8 +376,8 @@ import Testing
     let encodedArgs = assistant.toolCalls?.first?.function.arguments ?? ""
     #expect(encodedArgs.contains("tz"))
     #expect(encodedArgs.contains("UTC"))
-    // Standalone toolCalls entry becomes assistant with empty content.
-    #expect(assistant.content?.textValue == "")
+    // Standalone toolCalls entry becomes an assistant message without content.
+    #expect(assistant.content == nil)
 
     let toolMsg = built.request.messages[2]
     #expect(toolMsg.role == .tool)
@@ -500,7 +511,7 @@ import Testing
     #expect(name == "response")
     #expect(strict == true)
     if case .object(let obj) = json {
-      #expect(obj["type"] == .string("object") || obj["type"] != nil)
+      #expect(obj["type"] == .string("object"))
     } else {
       Issue.record("expected object schema JSON")
     }
@@ -574,9 +585,14 @@ import Testing
 
   @Test func strictThrowsWhenImagesOnNonVisionModel() throws {
     let req = makeRequest(entries: [imagePrompt()])
-    #expect(throws: OpenRouterError.self) {
+    let error = #expect(throws: LanguageModelError.self) {
       _ = try RequestBuilder.build(from: req, model: plainModel, strictCapabilities: true)
     }
+    guard case .unsupportedCapability(let detail)? = error else {
+      Issue.record("expected unsupportedCapability, got \(String(describing: error))")
+      return
+    }
+    #expect(detail.capability == .vision)
   }
 
   @Test func softStripImagesOnNonVisionModel() throws {

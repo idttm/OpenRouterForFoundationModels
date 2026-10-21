@@ -53,8 +53,10 @@ import Testing
       isCatalogBacked: true
     )
     let lm = OpenRouterLanguageModel(name: m, auth: .apiKey("k"))
-    _ = lm.capabilities
-    #expect(lm.model.capabilities.toolCalling)
+    #expect(lm.capabilities.contains(.toolCalling))
+    #expect(lm.capabilities.contains(.guidedGeneration))
+    #expect(lm.capabilities.contains(.reasoning))
+    #expect(!lm.capabilities.contains(.vision))
     #expect(lm.uiConfiguration.supportsTools)
   }
 

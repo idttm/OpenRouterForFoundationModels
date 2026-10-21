@@ -133,6 +133,8 @@ enum RequestBuilder {
         }
 
       case .toolCalls(let calls):
+        // `Transcript.ToolCall.id` is the provider's `tool_call_id`; the
+        // framework hands it back unchanged as `Transcript.ToolOutput.id`.
         let toolCalls: [ToolCall] = calls.map {
           ToolCall(
             id: $0.id,
@@ -145,9 +147,7 @@ enum RequestBuilder {
         if let last = messages.indices.last, messages[last].role == .assistant {
           messages[last].toolCalls = (messages[last].toolCalls ?? []) + toolCalls
         } else {
-          messages.append(
-            Message(role: .assistant, content: .text(""), toolCalls: toolCalls)
-          )
+          messages.append(Message(role: .assistant, content: nil, toolCalls: toolCalls))
         }
 
       case .toolOutput(let out):
@@ -159,10 +159,88 @@ enum RequestBuilder {
       }
     }
 
+    messages = repairToolPairing(messages)
+
     if !systemParts.isEmpty {
       messages.insert(.system(systemParts.joined(separator: "\n\n")), at: 0)
     }
     return messages
+  }
+
+  // MARK: - Tool call / result pairing
+
+  /// Every assistant `tool_calls` entry must be answered by a `tool` message
+  /// with the same `tool_call_id`, directly after it, and every `tool` message
+  /// must answer a call of the assistant message directly before its run.
+  /// Providers reject anything else with a 400.
+  ///
+  /// iOS 27 transcripts are editable, so a host that trims or rewrites history
+  /// can leave either side alone. Repair drops the orphan side and never
+  /// invents content:
+  /// - a call without a result in the following run of `tool` messages is
+  ///   dropped from `tool_calls` (an assistant left with no calls and no text
+  ///   is dropped entirely);
+  /// - a result whose id is not a call of the preceding assistant, or that
+  ///   follows a non-assistant message, is dropped;
+  /// - repeated ids keep their first occurrence.
+  ///
+  /// An assistant message that only carries tool calls is sent without
+  /// `content` (OpenAI-compatible APIs make it optional with `tool_calls`).
+  static func repairToolPairing(_ messages: [Message]) -> [Message] {
+    var repaired: [Message] = []
+    repaired.reserveCapacity(messages.count)
+    var index = messages.startIndex
+
+    while index < messages.endIndex {
+      let message = messages[index]
+
+      if message.role == .tool {
+        // Not consumed by an assistant with calls just before it: orphan.
+        index += 1
+        continue
+      }
+
+      guard message.role == .assistant, let calls = message.toolCalls, !calls.isEmpty else {
+        repaired.append(message)
+        index += 1
+        continue
+      }
+
+      var runEnd = index + 1
+      while runEnd < messages.endIndex, messages[runEnd].role == .tool {
+        runEnd += 1
+      }
+      let results = messages[(index + 1)..<runEnd]
+      let answered = Set(results.compactMap(\.toolCallID))
+
+      var keptCallIDs = Set<String>()
+      let keptCalls = calls.filter { call in
+        answered.contains(call.id) && keptCallIDs.insert(call.id).inserted
+      }
+      var usedResultIDs = Set<String>()
+      let keptResults = results.filter { result in
+        guard let id = result.toolCallID, keptCallIDs.contains(id) else { return false }
+        return usedResultIDs.insert(id).inserted
+      }
+
+      var assistant = message
+      if keptCalls.isEmpty {
+        assistant.toolCalls = nil
+        // Without calls an empty assistant turn says nothing; drop it.
+        if let text = assistant.content?.textValue, !text.isEmpty {
+          repaired.append(assistant)
+        }
+      } else {
+        assistant.toolCalls = keptCalls
+        if assistant.content?.textValue.isEmpty == true {
+          assistant.content = nil
+        }
+        repaired.append(assistant)
+        repaired.append(contentsOf: keptResults)
+      }
+      index = runEnd
+    }
+    return repaired
   }
 
   // MARK: - Capability gates
@@ -177,7 +255,8 @@ enum RequestBuilder {
       return rawTools.map(toolDefinition)
     }
     if strict {
-      throw OpenRouterError.unsupportedCapability(
+      throw ErrorMapper.unsupported(
+        .toolCalling,
         "\(model.id) does not advertise tool calling; resolve a catalog model or disable tools."
       )
     }
@@ -200,7 +279,8 @@ enum RequestBuilder {
     guard hasImages, !model.capabilities.vision else { return messages }
 
     if strict {
-      throw OpenRouterError.unsupportedCapability(
+      throw ErrorMapper.unsupported(
+        .vision,
         "\(model.id) does not advertise vision/image input."
       )
     }
@@ -216,12 +296,9 @@ enum RequestBuilder {
   ) throws {
     guard model.capabilities.guidedGeneration else {
       if strict {
-        throw LanguageModelError.unsupportedGenerationGuide(
-          .init(
-            schemaName: nil,
-            debugDescription:
-              "\(model.id) does not support structured output (response_format / json_schema)."
-          )
+        throw ErrorMapper.unsupported(
+          .guidedGeneration,
+          "\(model.id) does not support structured output (response_format / json_schema)."
         )
       }
       return

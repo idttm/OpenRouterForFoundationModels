@@ -1,3 +1,4 @@
+import FoundationModels
 import Testing
 
 @testable import OpenRouterForFoundationModels
@@ -45,12 +46,12 @@ import Testing
     #expect(config?.effort?.rawValue == "high")
   }
 
-  @Test func strictThrowsWhenNoReasoning() {
+  @Test func strictThrowsWhenFixedReasoningOnNonReasoningModel() {
     let model = OpenRouterModel(
       id: "test/plain",
       capabilities: .init(reasoning: false)
     )
-    #expect(throws: OpenRouterError.self) {
+    let error = #expect(throws: LanguageModelError.self) {
       _ = try ReasoningPolicy.resolve(
         fixed: .effort(.high),
         frameworkLevel: nil,
@@ -58,6 +59,27 @@ import Testing
         strict: true
       )
     }
+    guard case .unsupportedCapability(let detail)? = error else {
+      Issue.record("expected unsupportedCapability, got \(String(describing: error))")
+      return
+    }
+    #expect(detail.capability == .reasoning)
+    #expect(error?.openRouterError == .unsupportedCapability("test/plain does not advertise reasoning support."))
+  }
+
+  @Test func strictDropsFrameworkHintOnNonReasoningModel() throws {
+    let model = OpenRouterModel(
+      id: "test/plain",
+      capabilities: .init(reasoning: false)
+    )
+    // A profile's `.reasoningLevel` is a hint, not a demand: no throw, no field.
+    let config = try ReasoningPolicy.resolve(
+      fixed: nil,
+      frameworkLevel: .light,
+      model: model,
+      strict: true
+    )
+    #expect(config == nil)
   }
 
   @Test func nonStrictDropsUnsupportedReasoning() throws {
@@ -97,7 +119,7 @@ import Testing
         mandatory: true
       )
     )
-    #expect(throws: OpenRouterError.self) {
+    let error = #expect(throws: LanguageModelError.self) {
       _ = try ReasoningPolicy.resolve(
         fixed: .disabled,
         frameworkLevel: nil,
@@ -105,6 +127,11 @@ import Testing
         strict: true
       )
     }
+    guard case .unsupportedCapability(let detail)? = error else {
+      Issue.record("expected unsupportedCapability, got \(String(describing: error))")
+      return
+    }
+    #expect(detail.capability == .reasoning)
   }
 
   @Test func maxTokensPath() throws {
