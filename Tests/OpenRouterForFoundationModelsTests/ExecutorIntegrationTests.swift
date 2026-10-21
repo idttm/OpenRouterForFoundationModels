@@ -125,12 +125,13 @@ import Testing
     let executor = OpenRouterExecutor(configuration: config, transport: transport)
     let lm = OpenRouterLanguageModel(name: model(), auth: .apiKey("sk-test"))
 
-    // Chunk1: model meta + request id + "Hi"; chunk2: usage + "!" → 5 events.
+    // "Hi", "!", then at the end of the step the response metadata
+    // (model, generation id) and the usage → 4 events.
     try await respondDraining(
       executor: executor,
       request: textPromptRequest("Hello"),
       model: lm,
-      maxEvents: 5
+      maxEvents: 4
     )
 
     #expect(transport.requests.count == 1)
@@ -164,12 +165,8 @@ import Testing
       )
       Issue.record("expected throw")
     } catch {
-      let mapped = ErrorMapper.map(error)
-      #expect(
-        mapped as? OpenRouterError == .missingOrInvalidCredential
-          || error is OpenRouterError
-          || ErrorMapper.map(error) is OpenRouterError
-      )
+      // `respond` already maps: a 401 is the public credential error.
+      #expect(error as? OpenRouterError == .missingOrInvalidCredential)
     }
   }
 

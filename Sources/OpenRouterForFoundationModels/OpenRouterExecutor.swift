@@ -111,8 +111,13 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
         strictCapabilities: configuration.strictCapabilities
       )
 
-      // 3. Stream SSE and translate chunks into channel events.
-      try await stream(built.request, with: EventTranslator(), into: channel)
+      // 3. Stream SSE and translate chunks into channel events. Earlier tool
+      //    rounds of this turn recorded their cost on the transcript; the
+      //    translator adds this step's cost to report the turn total.
+      let translator = EventTranslator(
+        priorTurnCost: OpenRouterUsageMetadata.priorTurnCost(in: request.transcript)
+      )
+      try await stream(built.request, with: translator, into: channel)
     } catch {
       // 4. Never surface package-internal APIError to callers.
       throw ErrorMapper.map(error)

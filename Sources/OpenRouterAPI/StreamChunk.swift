@@ -181,7 +181,8 @@ package struct StreamChunk: Sendable, Decodable {
       let message = error.message?.trimmingCharacters(in: .whitespacesAndNewlines)
       return APIError(
         message: message?.isEmpty == false ? message! : "OpenRouter reported a stream error.",
-        code: error.code
+        code: error.code,
+        metadata: error.metadata?.stringMap
       )
     }
 
@@ -219,6 +220,7 @@ package struct StreamChunk: Sendable, Decodable {
     package var isByok: Bool?
     package var promptTokensDetails: PromptTokensDetails?
     package var completionTokensDetails: CompletionTokensDetails?
+    package var costDetails: CostDetails?
 
     private enum CodingKeys: String, CodingKey {
       case cost
@@ -228,12 +230,24 @@ package struct StreamChunk: Sendable, Decodable {
       case isByok = "is_byok"
       case promptTokensDetails = "prompt_tokens_details"
       case completionTokensDetails = "completion_tokens_details"
+      case costDetails = "cost_details"
     }
 
     package struct PromptTokensDetails: Sendable, Hashable, Decodable {
       package var cachedTokens: Int?
+      /// Tokens written to the provider's prompt cache on this request.
+      package var cacheWriteTokens: Int?
       private enum CodingKeys: String, CodingKey {
         case cachedTokens = "cached_tokens"
+        case cacheWriteTokens = "cache_write_tokens"
+      }
+    }
+
+    package struct CostDetails: Sendable, Hashable, Decodable {
+      /// What the upstream provider charged (BYOK requests bill this to the key owner).
+      package var upstreamInferenceCost: Double?
+      private enum CodingKeys: String, CodingKey {
+        case upstreamInferenceCost = "upstream_inference_cost"
       }
     }
 
