@@ -11,6 +11,10 @@ package struct APIError: Error, Sendable, Hashable, Codable {
     case insufficientCredits = "insufficient_quota"
     case paymentRequired = "payment_required"
     case contextLength = "context_length_exceeded"
+    /// HTTP 408 / a timeout code: the request or provider timed out.
+    case timeout = "timeout"
+    /// The response was stopped by a content filter / guardrail.
+    case contentFilter = "content_filter"
     case api = "api_error"
     case other
   }
@@ -23,6 +27,11 @@ package struct APIError: Error, Sendable, Hashable, Codable {
   /// HTTP status at all.
   package var code: String?
   package var metadata: [String: String]?
+  /// When the server says the request may be retried (`Retry-After` or
+  /// `X-RateLimit-Reset`), resolved to an absolute date at receipt.
+  package var resetDate: Date?
+  /// The `Retry-After` header as sent, in seconds, when it was a number.
+  package var retryAfterSeconds: Double?
 
   package init(
     kind: Kind,
@@ -113,6 +122,10 @@ package struct APIError: Error, Sendable, Hashable, Codable {
       case "context_length_exceeded", "context_length_error",
         "maximum_context_length_exceeded":
         return .contextLength
+      case "timeout", "request_timeout", "timed_out", "gateway_timeout":
+        return .timeout
+      case "content_filter", "content_filtered", "moderation", "flagged":
+        return .contentFilter
       case "invalid_request", "invalid_request_error", "bad_request", "bad_request_error":
         return .invalidRequest
       case "api_error", "internal_server_error", "provider_error", "server_error":
@@ -127,6 +140,7 @@ package struct APIError: Error, Sendable, Hashable, Codable {
           case 402: return .insufficientCredits
           case 403: return .permission
           case 404: return .notFound
+          case 408: return .timeout
           case 429: return .rateLimit
           case 500...599: return .api
           default: break
@@ -141,6 +155,7 @@ package struct APIError: Error, Sendable, Hashable, Codable {
     }
     if statusCode == 403 { return .permission }
     if statusCode == 404 { return .notFound }
+    if statusCode == 408 { return .timeout }
     if statusCode == 429 { return .rateLimit }
     if statusCode == 402 || lower.contains("credit") || lower.contains("quota") {
       return .insufficientCredits
@@ -151,6 +166,44 @@ package struct APIError: Error, Sendable, Hashable, Codable {
     if statusCode == 400 { return .invalidRequest }
     if let statusCode, (500...599).contains(statusCode) { return .api }
     return .other
+  }
+}
+
+// MARK: - Retry-After
+
+extension APIError {
+  /// Reads `Retry-After` (seconds or an HTTP date), else `X-RateLimit-Reset`
+  /// (epoch seconds or milliseconds), relative to `now`.
+  package mutating func applyRetryHeaders(from response: HTTPURLResponse, now: Date = Date()) {
+    if let raw = response.value(forHTTPHeaderField: "Retry-After")?
+      .trimmingCharacters(in: .whitespaces), !raw.isEmpty
+    {
+      if let seconds = Double(raw), seconds.isFinite, seconds >= 0 {
+        retryAfterSeconds = seconds
+        resetDate = now.addingTimeInterval(seconds)
+        return
+      }
+      if let date = Self.httpDate(raw) {
+        resetDate = date
+        return
+      }
+    }
+    if let raw = response.value(forHTTPHeaderField: "X-RateLimit-Reset")?
+      .trimmingCharacters(in: .whitespaces),
+      let value = Double(raw), value.isFinite, value > 0
+    {
+      // Milliseconds since 1970 when it is too large to be seconds.
+      let seconds = value > 100_000_000_000 ? value / 1000 : value
+      resetDate = Date(timeIntervalSince1970: seconds)
+    }
+  }
+
+  private static func httpDate(_ raw: String) -> Date? {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "GMT")
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return formatter.date(from: raw)
   }
 }
 
@@ -196,7 +249,8 @@ private struct ErrorCodeValue: Decodable {
 }
 
 extension JSONValue {
-  fileprivate var stringMap: [String: String]? {
+  /// Flattens an object to text values (nested values as JSON text).
+  package var stringMap: [String: String]? {
     guard case .object(let dict) = self else { return nil }
     var out: [String: String] = [:]
     for (k, v) in dict {

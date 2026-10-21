@@ -3,6 +3,11 @@ import Foundation
 /// OpenRouter-specific errors that do not map cleanly onto Foundation Models
 /// `LanguageModelError` cases. Apps should only see this type (or
 /// `LanguageModelError`) — never package-internal `APIError`.
+///
+/// When a failure is thrown as a `LanguageModelError` (rate limit, timeout,
+/// guardrail, context size, unsupported capability), the matching value of
+/// this type is still available as `error.openRouterError` (see
+/// ``OpenRouterErrorMetadata``).
 public enum OpenRouterError: Error, Sendable, Equatable {
   /// API key missing or rejected.
   case missingOrInvalidCredential
@@ -10,7 +15,10 @@ public enum OpenRouterError: Error, Sendable, Equatable {
   case insufficientCredits
   /// All models in a fallback chain failed.
   case fallbacksExhausted(message: String)
-  /// Requested capability (reasoning, structured output, tools, vision, …) is not supported.
+  /// A request option the model or OpenRouter cannot take (e.g. a sampling
+  /// seed outside the signed 64-bit range). Capability gates (tools, images,
+  /// structured output, reasoning) throw `LanguageModelError.unsupportedCapability`
+  /// and carry this case in their metadata.
   case unsupportedCapability(String)
   /// Base URL / auth combination is not allowed.
   case invalidEndpoint(String)

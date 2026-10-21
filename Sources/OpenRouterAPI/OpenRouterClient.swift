@@ -139,7 +139,9 @@ package struct OpenRouterClient: Sendable {
   package static func check(_ response: URLResponse, body: Data) throws {
     guard let http = response as? HTTPURLResponse else { return }
     guard http.statusCode >= 400 else { return }
-    throw APIError(statusCode: http.statusCode, body: body)
+    var error = APIError(statusCode: http.statusCode, body: body)
+    error.applyRetryHeaders(from: http)
+    throw error
   }
 }
 

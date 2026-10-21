@@ -61,5 +61,66 @@ import Testing
     let context = APIError(message: "too long", code: "context_length_exceeded")
     #expect(context.kind == .contextLength)
     #expect(context.statusCode == nil)
+
+    let timeout = APIError(message: "provider timed out", code: "408")
+    #expect(timeout.kind == .timeout)
+    #expect(timeout.statusCode == nil)
+  }
+
+  @Test func classifiesRequestTimeoutStatus() {
+    let timeout = APIError(statusCode: 408, body: Data(#"{"error":{"message":"Request timeout"}}"#.utf8))
+    #expect(timeout.kind == .timeout)
+  }
+
+  // MARK: - Retry-After
+
+  private func response(_ headers: [String: String], status: Int = 429) -> HTTPURLResponse {
+    HTTPURLResponse(
+      url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!,
+      statusCode: status,
+      httpVersion: "HTTP/1.1",
+      headerFields: headers
+    )!
+  }
+
+  @Test func retryAfterSecondsBecomeAResetDate() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var error = APIError(kind: .rateLimit, message: "slow", statusCode: 429)
+    error.applyRetryHeaders(from: response(["Retry-After": "45"]), now: now)
+    #expect(error.retryAfterSeconds == 45)
+    #expect(error.resetDate == now.addingTimeInterval(45))
+  }
+
+  @Test func retryAfterHTTPDateIsReadAsGMT() {
+    var error = APIError(kind: .rateLimit, message: "slow", statusCode: 429)
+    error.applyRetryHeaders(from: response(["Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"]))
+    #expect(error.retryAfterSeconds == nil)
+    #expect(error.resetDate == Date(timeIntervalSince1970: 1_445_412_480))
+  }
+
+  @Test func rateLimitResetHeaderInMillisecondsIsTheFallback() {
+    var error = APIError(kind: .rateLimit, message: "slow", statusCode: 429)
+    error.applyRetryHeaders(from: response(["X-RateLimit-Reset": "1800000000000"]))
+    #expect(error.resetDate == Date(timeIntervalSince1970: 1_800_000_000))
+
+    var seconds = APIError(kind: .rateLimit, message: "slow", statusCode: 429)
+    seconds.applyRetryHeaders(from: response(["X-RateLimit-Reset": "1800000000"]))
+    #expect(seconds.resetDate == Date(timeIntervalSince1970: 1_800_000_000))
+  }
+
+  @Test func clientCheckAttachesTheResetDateToHTTPErrors() {
+    let reply = response(["Retry-After": "5"])
+    let before = Date()
+    do {
+      try OpenRouterClient.check(reply, body: Data(#"{"error":{"message":"Rate limited"}}"#.utf8))
+      Issue.record("expected a thrown APIError")
+    } catch let error as APIError {
+      #expect(error.kind == .rateLimit)
+      #expect(error.retryAfterSeconds == 5)
+      let wait = error.resetDate.map { $0.timeIntervalSince(before) } ?? -1
+      #expect(wait >= 5 && wait < 60)
+    } catch {
+      Issue.record("unexpected error \(error)")
+    }
   }
 }
