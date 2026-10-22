@@ -22,7 +22,7 @@ Unlike a single-provider bridge, OpenRouter is a **router**: pick any model id, 
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.1.0")
+  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.2.0")
 ]
 ```
 

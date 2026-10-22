@@ -383,7 +383,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openrouter.OpenRouterDemo;
 				PRODUCT_NAME = OpenRouterDemo;
 				SDKROOT = iphoneos;
@@ -414,7 +414,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.openrouter.OpenRouterDemo;
 				PRODUCT_NAME = OpenRouterDemo;
 				SDKROOT = iphoneos;

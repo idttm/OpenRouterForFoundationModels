@@ -5,7 +5,7 @@ import Testing
 @testable import OpenRouterAPI
 @_spi(Testing) @testable import OpenRouterForFoundationModels
 
-// The app's real shape: `present_options` takes buttons as `{label, command}`.
+// A realistic tool shape: `present_options` takes buttons as `{label, command}`.
 // Declared order differs from alphabetical order on both levels.
 
 @Generable(description: "One button")

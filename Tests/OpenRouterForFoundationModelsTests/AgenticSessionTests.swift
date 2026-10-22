@@ -29,7 +29,7 @@ struct AgenticSessionTests {
     ])
   }
 
-  // MARK: - P1: a model given by id works
+  // MARK: - A model given by id works
 
   @Test func readmeQuickStartModelSendsReasoningToolsAndSchemaWithoutThrowing() async throws {
     let transport = ScriptedOpenRouterTransport(replies: [
@@ -70,7 +70,7 @@ struct AgenticSessionTests {
     #expect((second["reasoning"] as? [String: Any])?["effort"] as? String == "high")
   }
 
-  // MARK: - P1: pairing of tool calls and results
+  // MARK: - Pairing of tool calls and results
 
   @Test func parallelToolCallsAreReplayedWithMatchingResults() async throws {
     let transport = ScriptedOpenRouterTransport(replies: [

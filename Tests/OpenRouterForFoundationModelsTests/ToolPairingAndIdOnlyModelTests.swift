@@ -139,7 +139,7 @@ import Testing
     #expect(built[2].content?.textValue == "first")
   }
 
-  // MARK: - Id-only models (P1)
+  // MARK: - Id-only models
 
   @Test func idOnlyModelBuildsToolsSchemaAndReasoningInStrictMode() throws {
     let tool = try Transcript.ToolDefinition(name: "clock", description: "time", parameters: emptySchema())

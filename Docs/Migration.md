@@ -14,7 +14,7 @@ These are not SemVer major breaks from a published stable line (the package is s
 
 Under strict mode, `RequestBuilder` **throws** when the request asks for something the model's declared capabilities (catalog or explicit) do not include. An id-only model declares `.permissiveUnknown`, so nothing is gated for it.
 
-| Request needs | Capabilities do not include | Strict result (since Unreleased) |
+| Request needs | Capabilities do not include | Strict result (since 0.2.0) |
 | --- | --- | --- |
 | Client tools | `toolCalling == false` | `LanguageModelError.unsupportedCapability(.toolCalling)` |
 | Image parts | `vision == false` | `LanguageModelError.unsupportedCapability(.vision)` |
@@ -32,7 +32,7 @@ Under **non-strict** (`strictCapabilities: false`):
 
 ### Why this matters
 
-Free models often return **HTTP 500** when sent tools or vision without real support. Strict mode fails earlier with a clear `OpenRouterError` instead of an opaque upstream failure.
+Free models often return **HTTP 500** when sent tools or vision without real support. Strict mode fails earlier with a clear `LanguageModelError.unsupportedCapability` instead of an opaque upstream failure.
 
 ### Migration
 
