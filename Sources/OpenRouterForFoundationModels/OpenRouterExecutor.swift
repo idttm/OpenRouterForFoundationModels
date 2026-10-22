@@ -105,6 +105,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       try EndpointPolicy.validateBaseURL(configuration.baseURL, for: configuration.authMode)
 
       // 2. Map framework request → OpenRouter chat body (tools, schema, reasoning, …).
+      //    The step policy, if any, decides here, once: retries resend this body.
       let built = try RequestBuilder.build(
         from: request,
         model: configuration.model,

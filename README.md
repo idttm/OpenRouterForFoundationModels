@@ -22,7 +22,7 @@ Unlike a single-provider bridge, OpenRouter is a **router**: pick any model id, 
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.2.0")
+  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.3.0")
 ]
 ```
 
@@ -302,6 +302,30 @@ try await session.respond(to: prompt,
 Schemas keep their declared property order (Foundation Models' `x-order` is written as the order of `properties`, never sent), and guides become JSON Schema keywords: ranges → `minimum`/`maximum`, counts → `minItems`/`maxItems`, patterns → `pattern`, choices → `enum`. `strict: true` is sent only when strict mode accepts the schema (every property required; Foundation Models leaves optional properties out of `required`), otherwise `strict: false`. The format is named `"response"` unless you choose: `structuredOutput: .init(name: .schemaName)` or `.fixed("trip_plan")`, or per request `metadata: [OpenRouterRequestMetadata.responseFormatName: "trip_plan"]`.
 
 Images are scaled to a 1568 px long edge and sent as JPEG (quality 0.8) when they are photos or larger than 768 px, PNG otherwise; each image is encoded once and cached by a digest of its pixels, so history replayed every turn is not re-encoded. `requestOptions: .init(images: .original)` restores full-size PNG.
+
+## Per-step policy
+
+Foundation Models sends one request per model step (each tool round and the answer), all with the session's tools and `GenerationOptions`. A step policy changes that per request: which enabled tools are offered, `tool_choice`, `parallel_tool_calls`, and a one-off instruction sent as a final system message (never stored in the transcript).
+
+```swift
+let policy = OpenRouterStepPolicy { step in
+  // Past six steps: ask for the answer, with no tools.
+  if step.stepIndex >= 6 { return OpenRouterStepDecision(tools: .none) }
+  // After a read: offer only the read tools, one call at a time.
+  if step.toolCalls.contains(where: { $0.name.hasPrefix("read_") && $0.hasOutput }) {
+    return OpenRouterStepDecision(
+      tools: .only(step.enabledToolNames.filter { $0.hasPrefix("read_") }),
+      parallelToolCalls: false,
+      instruction: "Answer from what you have read; other tools are unavailable now."
+    )
+  }
+  return .default
+}
+let model = OpenRouterLanguageModel(name: "openai/gpt-5-mini", auth: auth,
+                                    requestOptions: .init(stepPolicy: policy))
+```
+
+The policy sees `stepIndex` (0 for the first request after the latest prompt, one more per model response), the enabled tool names, and this turn's tool calls (name, whether its output came back, the step that made it) — names only, never arguments or outputs. It runs once per request; a retry reuses the decision. A policy only removes tools: with none left the request sends no `tools` and no `tool_choice`, and `.function(name)` for a tool that is not sent falls back to no `tool_choice`. `toolChoice: .fromGenerationOptions` (the default) keeps what `GenerationOptions.toolCallingMode` asks for. Create the policy once: it is compared by identity and keys the executor, like the transport.
 
 ## Testing your app without a network
 

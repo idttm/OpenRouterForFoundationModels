@@ -134,8 +134,27 @@ Retries are on by default, so a script with one 429 / 408 / 5xx reply gets a sec
 | `promptCaching` | `.off` | `OpenRouterPromptCaching` |
 | `structuredOutput` | `.default` | `OpenRouterStructuredOutput` |
 | `images` | `.default` | `OpenRouterImageEncoding` |
+| `stepPolicy` | `nil` | `OpenRouterStepPolicy`: tools, `tool_choice`, `parallel_tool_calls` and a one-off instruction per model request |
 
 The options are part of `OpenRouterExecutor.Configuration`; values that change per conversation belong in request metadata.
+
+### `OpenRouterStepPolicy`, `OpenRouterStepContext`, `OpenRouterStepDecision`
+
+`OpenRouterStepPolicy { (context: OpenRouterStepContext) -> OpenRouterStepDecision in … }` is called once per request the executor builds (each tool round and the answer); a retry reuses the decision. Equal only to itself (identity, like `OpenRouterTransportHandle`); `decision(for:)` calls it.
+
+| `OpenRouterStepContext` | Description |
+| --- | --- |
+| `stepIndex` | `0` for the first request after the latest prompt; +1 per model response since |
+| `enabledToolNames` | The request's enabled tools, in order |
+| `toolCalls` | `[ToolCall]` since the latest prompt, transcript order: `name`, `hasOutput`, `stepIndex` of the response that made it. Never arguments or outputs |
+
+| `OpenRouterStepDecision` | Default | Sends |
+| --- | --- | --- |
+| `tools` | `.all` | `.all`, `.only([names])` (enabled order kept, unknown names ignored), `.none` (no `tools`, no `tool_choice`) |
+| `toolChoice` | `.fromGenerationOptions` | `.auto`, `.required`, `.none`, `.function(name)`; only with tools; `.function` for a tool not sent → no `tool_choice` |
+| `parallelToolCalls` | `nil` | `parallel_tool_calls`, only when set and tools are sent |
+| `instruction` | `nil` | A final system message for this request only (blank → none); never in the transcript |
+| `.default` | | No change |
 
 ### `OpenRouterRequestMetadata`
 

@@ -25,12 +25,18 @@ enum RequestBuilder {
   ) throws -> Built {
     var messages = try transcriptMessages(from: request.transcript, images: options.images)
 
+    // Called once per request; a retry resends this body, so it reuses the decision.
+    let step = stepDecision(for: request, policy: options.stepPolicy)
+
     let tools = try resolveTools(
-      request.enabledToolDefinitions,
+      step.tools.filter(request.enabledToolDefinitions),
       model: model,
       strict: strictCapabilities
     )
-    let toolChoice = tools.isEmpty ? nil : toolChoice(for: request.generationOptions.toolCallingMode)
+    let toolChoice = step.toolChoice.wire(
+      tools: tools,
+      inherited: toolChoice(for: request.generationOptions.toolCallingMode)
+    )
 
     messages = try applyVisionPolicy(
       messages,
@@ -53,6 +59,7 @@ enum RequestBuilder {
       maxTokens: request.generationOptions.maximumResponseTokens,
       tools: tools.isEmpty ? nil : tools,
       toolChoice: toolChoice,
+      parallelToolCalls: tools.isEmpty ? nil : step.parallelToolCalls,
       models: modelsChain(primary: model.id, fallbacks: fallbackModels),
       provider: provider,
       plugins: plugins.isEmpty ? nil : plugins,
@@ -83,7 +90,29 @@ enum RequestBuilder {
       OpenRouterRequestMetadata.string(OpenRouterRequestMetadata.sessionID, in: request.metadata)
       ?? options.sessionID.flatMap(nonBlank)
 
+    // Last: after the schema hint and cache breakpoints, which mark the first
+    // system message, so this one-off message never becomes a breakpoint.
+    if let instruction = step.instruction.flatMap(nonBlank) {
+      req.messages.append(.system(instruction))
+    }
+
     return Built(request: req, isStructured: isStructured)
+  }
+
+  // MARK: - Step policy
+
+  /// The policy's decision for this request, or ``OpenRouterStepDecision/default``.
+  static func stepDecision(
+    for request: LanguageModelExecutorGenerationRequest,
+    policy: OpenRouterStepPolicy?
+  ) -> OpenRouterStepDecision {
+    guard let policy else { return .default }
+    return policy.decision(
+      for: OpenRouterStepContext(
+        transcript: request.transcript,
+        enabledTools: request.enabledToolDefinitions
+      )
+    )
   }
 
   // MARK: - Prompt caching

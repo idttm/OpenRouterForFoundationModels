@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here.
 
+## 0.3.0 — 2026-10-22
+
+A per-step policy: each model request of a turn (every tool round and the answer) can offer its own tools, set its own `tool_choice` and `parallel_tool_calls`, and carry a one-off instruction. Additive; 0.2.0 code compiles unchanged and, without a policy, sends the same request bodies.
+
+### Added
+
+- `OpenRouterRequestOptions.stepPolicy` (`OpenRouterStepPolicy?`, default `nil`; also an `init` parameter). `OpenRouterStepPolicy` wraps a Sendable closure `(OpenRouterStepContext) -> OpenRouterStepDecision`, compared by identity like `OpenRouterTransportHandle`. The executor calls it once per request it builds; a retry of that request reuses the decision.
+- `OpenRouterStepContext`: `stepIndex` (0 for the first request after the transcript's latest prompt, +1 per model response since), `enabledToolNames` (in order) and `toolCalls` since that prompt (`name`, `hasOutput`, the `stepIndex` that made the call). Names only; never arguments or outputs.
+- `OpenRouterStepDecision` (`.default` = no change):
+  - `tools`: `.all`, `.only([String])` (the enabled tools with these names, in enabled order; unknown names ignored) or `.none`. A policy never adds a tool that is not enabled. With no tools left the request sends neither `tools` nor `tool_choice`.
+  - `toolChoice`: `.fromGenerationOptions` (default, as before), `.auto`, `.required`, `.none` or `.function(name)`. Sent only with tools; `.function` naming a tool that is not sent falls back to no `tool_choice` instead of an error.
+  - `parallelToolCalls`: `parallel_tool_calls`, sent only when set and the request sends tools.
+  - `instruction`: appended for this request only as a final system message after the transcript's messages (after the cache breakpoints, which stay on the instructions and the last user message); never stored in the transcript. Blank sends nothing.
+
+### Changed
+
+- The user agent is `OpenRouterForFoundationModels/0.3.0 (Swift)`.
+
+### Tests
+
+- New suite `StepPolicyTests`: each decision field on the decoded body, the context's step index and tool calls across tool rounds and after a new prompt, a retry resending the same decision, the instruction staying out of the next request and the transcript, identity equality, and an unchanged body without a policy (pinned bytes, and a `.default` decision sending the same bytes as none).
+
+### Verification
+
+- Offline macOS tests pass: 198 bridge/session tests (12 new; the five live tests skip without `OPENROUTER_API_KEY`) and 40 API tests. The release build passes.
+- No device SDK, simulator or credentialed OpenRouter runs were performed for this release.
+
 ## 0.2.0 — 2026-10-22
 
 Errors and usage now follow Foundation Models conventions, a model given only by its id works under strict capabilities, tool calls and results always travel in pairs, and requests retry before the first byte, keep sticky routing and prompt caches, send schemas in declared order with their guides, and encode each image once. Hosts can run their sessions against scripted HTTP with no network.

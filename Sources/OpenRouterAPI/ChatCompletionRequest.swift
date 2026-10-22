@@ -13,6 +13,8 @@ package struct ChatCompletionRequest: Sendable, Codable {
   package var seed: Int?
   package var tools: [ToolDefinition]?
   package var toolChoice: ToolChoice?
+  /// `parallel_tool_calls`; `nil` leaves it to the provider.
+  package var parallelToolCalls: Bool?
   package var responseFormat: ResponseFormat?
   package var models: [String]?
   package var route: String?
@@ -36,6 +38,7 @@ package struct ChatCompletionRequest: Sendable, Codable {
     seed: Int? = nil,
     tools: [ToolDefinition]? = nil,
     toolChoice: ToolChoice? = nil,
+    parallelToolCalls: Bool? = nil,
     responseFormat: ResponseFormat? = nil,
     models: [String]? = nil,
     route: String? = nil,
@@ -56,6 +59,7 @@ package struct ChatCompletionRequest: Sendable, Codable {
     self.seed = seed
     self.tools = tools
     self.toolChoice = toolChoice
+    self.parallelToolCalls = parallelToolCalls
     self.responseFormat = responseFormat
     self.models = models
     self.route = route
@@ -73,6 +77,7 @@ package struct ChatCompletionRequest: Sendable, Codable {
     case topK = "top_k"
     case maxTokens = "max_tokens"
     case toolChoice = "tool_choice"
+    case parallelToolCalls = "parallel_tool_calls"
     case responseFormat = "response_format"
     case sessionID = "session_id"
   }

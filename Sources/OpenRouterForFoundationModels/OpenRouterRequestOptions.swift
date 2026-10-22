@@ -3,7 +3,8 @@ import FoundationModels
 import OpenRouterAPI
 
 /// How an ``OpenRouterLanguageModel`` shapes and sends its requests: retries,
-/// sticky routing and prompt caching, structured output, image encoding.
+/// sticky routing and prompt caching, structured output, image encoding, and
+/// a per-step policy.
 ///
 /// ```swift
 /// let model = OpenRouterLanguageModel(
@@ -34,19 +35,25 @@ public struct OpenRouterRequestOptions: Hashable, Sendable {
   public var structuredOutput: OpenRouterStructuredOutput
   /// Size and format images are sent at.
   public var images: OpenRouterImageEncoding
+  /// Decides, per model request, the tools offered, `tool_choice`,
+  /// `parallel_tool_calls` and a one-off instruction. `nil` (default): every
+  /// request of a turn is built the same way.
+  public var stepPolicy: OpenRouterStepPolicy?
 
   public init(
     retry: OpenRouterRetryPolicy = .default,
     sessionID: String? = nil,
     promptCaching: OpenRouterPromptCaching = .off,
     structuredOutput: OpenRouterStructuredOutput = .default,
-    images: OpenRouterImageEncoding = .default
+    images: OpenRouterImageEncoding = .default,
+    stepPolicy: OpenRouterStepPolicy? = nil
   ) {
     self.retry = retry
     self.sessionID = sessionID
     self.promptCaching = promptCaching
     self.structuredOutput = structuredOutput
     self.images = images
+    self.stepPolicy = stepPolicy
   }
 
   public static let `default` = OpenRouterRequestOptions()
