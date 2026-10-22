@@ -9,7 +9,7 @@ A per-step policy: each model request of a turn (every tool round and the answer
 ### Added
 
 - `OpenRouterRequestOptions.stepPolicy` (`OpenRouterStepPolicy?`, default `nil`; also an `init` parameter). `OpenRouterStepPolicy` wraps a Sendable closure `(OpenRouterStepContext) -> OpenRouterStepDecision`, compared by identity like `OpenRouterTransportHandle`. The executor calls it once per request it builds; a retry of that request reuses the decision.
-- `OpenRouterStepContext`: `stepIndex` (0 for the first request after the transcript's latest prompt, +1 per model response since), `enabledToolNames` (in order) and `toolCalls` since that prompt (`name`, `hasOutput`, the `stepIndex` that made the call). Names only; never arguments or outputs.
+- `OpenRouterStepContext`: `stepIndex` (0 for the first request after the transcript's latest prompt, +1 per model response since), `enabledToolNames` (in order), `toolCalls` since that prompt (`name`, `hasOutput`, the `stepIndex` that made the call; names only, never arguments or outputs) and `metadata`, the request's string metadata entries (the `metadata:` of `respond` / `streamResponse`; other values left out). Create one policy and reuse it — a new policy is a new executor — and key per-conversation or per-turn state by a metadata value passed with each call.
 - `OpenRouterStepDecision` (`.default` = no change):
   - `tools`: `.all`, `.only([String])` (the enabled tools with these names, in enabled order; unknown names ignored) or `.none`. A policy never adds a tool that is not enabled. With no tools left the request sends neither `tools` nor `tool_choice`.
   - `toolChoice`: `.fromGenerationOptions` (default, as before), `.auto`, `.required`, `.none` or `.function(name)`. Sent only with tools; `.function` naming a tool that is not sent falls back to no `tool_choice` instead of an error.
@@ -22,11 +22,11 @@ A per-step policy: each model request of a turn (every tool round and the answer
 
 ### Tests
 
-- New suite `StepPolicyTests`: each decision field on the decoded body, the context's step index and tool calls across tool rounds and after a new prompt, a retry resending the same decision, the instruction staying out of the next request and the transcript, identity equality, and an unchanged body without a policy (pinned bytes, and a `.default` decision sending the same bytes as none).
+- New suite `StepPolicyTests`: each decision field on the decoded body, the context's step index and tool calls across tool rounds and after a new prompt, string metadata on every step of a turn (other values left out), a retry resending the same decision, the instruction staying out of the next request and the transcript, identity equality, and an unchanged body without a policy (pinned bytes, and a `.default` decision sending the same bytes as none).
 
 ### Verification
 
-- Offline macOS tests pass: 198 bridge/session tests (12 new; the five live tests skip without `OPENROUTER_API_KEY`) and 40 API tests. The release build passes.
+- Offline macOS tests pass: 199 bridge/session tests (13 new; the five live tests skip without `OPENROUTER_API_KEY`) and 40 API tests. The release build passes.
 - No device SDK, simulator or credentialed OpenRouter runs were performed for this release.
 
 ## 0.2.0 — 2026-10-22

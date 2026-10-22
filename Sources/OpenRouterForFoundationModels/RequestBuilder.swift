@@ -110,7 +110,8 @@ enum RequestBuilder {
     return policy.decision(
       for: OpenRouterStepContext(
         transcript: request.transcript,
-        enabledTools: request.enabledToolDefinitions
+        enabledTools: request.enabledToolDefinitions,
+        metadata: request.metadata
       )
     )
   }

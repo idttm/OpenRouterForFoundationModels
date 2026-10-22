@@ -147,6 +147,9 @@ The options are part of `OpenRouterExecutor.Configuration`; values that change p
 | `stepIndex` | `0` for the first request after the latest prompt; +1 per model response since |
 | `enabledToolNames` | The request's enabled tools, in order |
 | `toolCalls` | `[ToolCall]` since the latest prompt, transcript order: `name`, `hasOutput`, `stepIndex` of the response that made it. Never arguments or outputs |
+| `metadata` | The request's `metadata:` entries whose values are strings (others left out); the same on every step of a turn |
+
+Create one policy and reuse it: a new policy is a new executor. Key per-conversation or per-turn state by a metadata value passed with each `respond` / `streamResponse` call.
 
 | `OpenRouterStepDecision` | Default | Sends |
 | --- | --- | --- |

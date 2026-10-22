@@ -331,6 +331,41 @@ import Testing
     #expect(await transport.requestBodies.count == 4)
   }
 
+  @Test func stringMetadataReachesTheContextOnEveryStepOfTheTurn() async throws {
+    let recorder = Recorder()
+    let policy = OpenRouterStepPolicy { context in
+      recorder.record(context)
+      return .default
+    }
+    let transport = ScriptedOpenRouterTransport(replies: [
+      toolCallReply(id: "call_1", value: "alpha"),
+      SessionFixture.textReply(["done"]),
+      SessionFixture.textReply(["again"]),
+    ])
+    let session = LanguageModelSession(
+      model: SessionFixture.model(
+        id: "fixture/tools",
+        transport: transport,
+        options: OpenRouterRequestOptions(retry: .disabled, stepPolicy: policy)
+      ),
+      tools: [FixtureEchoTool()]
+    )
+    _ = try await session.respond(
+      to: "Echo alpha.",
+      metadata: ["app.turn": "turn-7", OpenRouterRequestMetadata.sessionID: "chat-1", "app.attempt": 3]
+    )
+    _ = try await session.respond(to: "Again.")
+
+    let seen = recorder.all
+    #expect(seen.map(\.stepIndex) == [0, 1, 0])
+    let expected = ["app.turn": "turn-7", OpenRouterRequestMetadata.sessionID: "chat-1"]
+    // The tool round and the answer see the turn's string entries; the number is left out.
+    #expect(seen[0].metadata == expected)
+    #expect(seen[1].metadata == expected)
+    // A turn without metadata.
+    #expect(seen[2].metadata.isEmpty)
+  }
+
   // MARK: - Through a session
 
   @Test func policyShapesEachRequestOfOneTurnAndTheInstructionStaysOutOfHistory() async throws {

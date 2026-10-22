@@ -35,10 +35,23 @@ import OpenRouterAPI
 /// a retry of that request reuses the decision. It runs synchronously on the
 /// executor's task, so keep it cheap and free of I/O.
 ///
-/// The policy is part of ``OpenRouterRequestOptions`` and so of the executor
-/// configuration. Two policies are equal only when they were created by the
-/// same `init`: create it once and reuse it, so every model value that shares
-/// it shares one executor.
+/// Create ONE policy and reuse it. It is part of ``OpenRouterRequestOptions``
+/// and so of the executor configuration, and two policies are equal only when
+/// they were created by the same `init`: a new policy per turn means a new
+/// executor per turn. Keep per-conversation or per-turn state in your own
+/// store and key it by a metadata value you pass with each `respond` /
+/// `streamResponse` call; the policy reads it from
+/// ``OpenRouterStepContext/metadata`` on every step of that turn:
+///
+/// ```swift
+/// let turns = TurnStore()  // your own Sendable store
+/// let policy = OpenRouterStepPolicy { step in
+///   guard let key = step.metadata["myapp.turn"], turns.answerNow(key) else { return .default }
+///   return OpenRouterStepDecision(tools: .none)
+/// }
+/// // One model value (and executor) for every turn:
+/// try await session.respond(to: prompt, metadata: ["myapp.turn": turnID])
+/// ```
 public struct OpenRouterStepPolicy: Hashable, Sendable {
   private let identity: UUID
   private let decide: @Sendable (OpenRouterStepContext) -> OpenRouterStepDecision
@@ -95,11 +108,23 @@ public struct OpenRouterStepContext: Hashable, Sendable {
   public var enabledToolNames: [String]
   /// The tool calls since the latest prompt, in transcript order.
   public var toolCalls: [ToolCall]
+  /// The request's metadata entries whose values are strings (the
+  /// `metadata:` of `respond` / `streamResponse`, the same values
+  /// ``OpenRouterRequestMetadata`` keys are read from); other values are left
+  /// out. Every step of one turn carries the same metadata, so a key passed
+  /// here can select per-turn state for one long-lived policy.
+  public var metadata: [String: String]
 
-  public init(stepIndex: Int, enabledToolNames: [String], toolCalls: [ToolCall]) {
+  public init(
+    stepIndex: Int,
+    enabledToolNames: [String],
+    toolCalls: [ToolCall],
+    metadata: [String: String] = [:]
+  ) {
     self.stepIndex = stepIndex
     self.enabledToolNames = enabledToolNames
     self.toolCalls = toolCalls
+    self.metadata = metadata
   }
 }
 
@@ -170,11 +195,15 @@ public struct OpenRouterStepDecision: Hashable, Sendable {
 // MARK: - Building
 
 extension OpenRouterStepContext {
-  /// The context for a request with `transcript` and `enabledTools`.
+  /// The context for a request with `transcript`, `enabledTools` and `metadata`.
   ///
   /// A model response is a run of consecutive response, reasoning and
   /// tool-call entries; a tool output or any other entry ends it.
-  init(transcript: Transcript, enabledTools: [Transcript.ToolDefinition]) {
+  init(
+    transcript: Transcript,
+    enabledTools: [Transcript.ToolDefinition],
+    metadata: [String: GeneratedContent] = [:]
+  ) {
     let entries = Array(transcript)
     let start =
       entries.lastIndex { entry in
@@ -220,7 +249,8 @@ extension OpenRouterStepContext {
     self.init(
       stepIndex: responses,
       enabledToolNames: enabledTools.map(\.name),
-      toolCalls: calls
+      toolCalls: calls,
+      metadata: OpenRouterRequestMetadata.strings(in: metadata)
     )
   }
 }

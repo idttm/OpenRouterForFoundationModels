@@ -77,6 +77,14 @@ public enum OpenRouterRequestMetadata {
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     return value.isEmpty ? nil : value
   }
+
+  /// Every entry whose value is a string, unchanged; other values are left out.
+  static func strings(in metadata: [String: GeneratedContent]) -> [String: String] {
+    metadata.compactMapValues { content in
+      guard case .string(let value) = content.kind else { return nil }
+      return value
+    }
+  }
 }
 
 // MARK: - Prompt caching

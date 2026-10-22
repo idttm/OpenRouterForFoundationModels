@@ -325,7 +325,17 @@ let model = OpenRouterLanguageModel(name: "openai/gpt-5-mini", auth: auth,
                                     requestOptions: .init(stepPolicy: policy))
 ```
 
-The policy sees `stepIndex` (0 for the first request after the latest prompt, one more per model response), the enabled tool names, and this turn's tool calls (name, whether its output came back, the step that made it) — names only, never arguments or outputs. It runs once per request; a retry reuses the decision. A policy only removes tools: with none left the request sends no `tools` and no `tool_choice`, and `.function(name)` for a tool that is not sent falls back to no `tool_choice`. `toolChoice: .fromGenerationOptions` (the default) keeps what `GenerationOptions.toolCallingMode` asks for. Create the policy once: it is compared by identity and keys the executor, like the transport.
+The policy sees `stepIndex` (0 for the first request after the latest prompt, one more per model response), the enabled tool names, this turn's tool calls (name, whether its output came back, the step that made it) — names only, never arguments or outputs — and the request's string `metadata`. It runs once per request; a retry reuses the decision. A policy only removes tools: with none left the request sends no `tools` and no `tool_choice`, and `.function(name)` for a tool that is not sent falls back to no `tool_choice`. `toolChoice: .fromGenerationOptions` (the default) keeps what `GenerationOptions.toolCallingMode` asks for.
+
+Create ONE policy and reuse it: it is compared by identity and keys the executor like the transport, so a new policy per turn means a new executor per turn. Keep per-conversation or per-turn state in your own store, keyed by a metadata value you pass with each call; every step of that turn sees it:
+
+```swift
+let policy = OpenRouterStepPolicy { step in
+  guard let turn = step.metadata["myapp.turn"], turns.answerNow(turn) else { return .default }
+  return OpenRouterStepDecision(tools: .none)   // `turns` is your own Sendable store
+}
+try await session.respond(to: prompt, metadata: ["myapp.turn": turnID])
+```
 
 ## Testing your app without a network
 
