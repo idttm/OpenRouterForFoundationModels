@@ -3,7 +3,6 @@ import Foundation
 import FoundationModels
 import ImageIO
 import OpenRouterAPI
-import UniformTypeIdentifiers
 
 // MARK: - Transcript segments → message content
 
@@ -22,7 +21,11 @@ extension RequestBuilder {
   }
 
   /// Build user message content: plain text, or multipart when images are present.
-  static func messageContent(from segments: [Transcript.Segment]) throws -> MessageContent {
+  /// Images are encoded per `images` (scaled, JPEG or PNG) and cached by content.
+  static func messageContent(
+    from segments: [Transcript.Segment],
+    images: OpenRouterImageEncoding = .default
+  ) throws -> MessageContent {
     var parts: [ContentPart] = []
     var plain = ""
 
@@ -40,7 +43,11 @@ extension RequestBuilder {
       case .attachment(let a):
         switch a.content {
         case .image(let image):
-          let dataURL = try imageDataURL(cgImage: image.cgImage, orientation: image.orientation)
+          let dataURL = try ImageEncoder.dataURL(
+            for: image.cgImage,
+            orientation: image.orientation,
+            encoding: images
+          )
           parts.append(.imageURL(url: dataURL, detail: nil))
         @unknown default:
           break
@@ -72,24 +79,16 @@ extension RequestBuilder {
     return copy
   }
 
-  // MARK: Image encoding
-
-  private static func imageDataURL(
-    cgImage: CGImage,
-    orientation: CGImagePropertyOrientation
-  ) throws -> String {
-    let image = try imageWithOrientationApplied(to: cgImage, orientation: orientation)
-    let data = try pngData(from: image)
-    return "data:image/png;base64,\(data.base64EncodedString())"
-  }
+  // MARK: Image orientation
 
   /// Returns an image whose pixels are already in the requested display orientation.
   ///
   /// `Transcript.ImageAttachment` keeps the image pixels and orientation as separate
-  /// values. OpenRouter receives a PNG data URL and does not receive that separate
-  /// metadata, so the EXIF orientation must be baked into the bitmap before encoding.
+  /// values. OpenRouter receives a data URL and does not receive that separate
+  /// metadata, so the EXIF orientation must be baked into the bitmap before encoding
+  /// (``ImageEncoder`` then scales and encodes it).
   /// The `.up` fast path preserves the source image and its dimensions exactly.
-  private static func imageWithOrientationApplied(
+  static func imageWithOrientationApplied(
     to image: CGImage,
     orientation: CGImagePropertyOrientation
   ) throws -> CGImage {
@@ -167,21 +166,5 @@ extension RequestBuilder {
       throw OpenRouterError.upstream(message: "Could not apply image orientation.")
     }
     return oriented
-  }
-
-  private static func pngData(from image: CGImage) throws -> Data {
-    let data = NSMutableData()
-    guard
-      let dest = CGImageDestinationCreateWithData(
-        data, UTType.png.identifier as CFString, 1, nil
-      )
-    else {
-      throw OpenRouterError.upstream(message: "Could not encode image as PNG.")
-    }
-    CGImageDestinationAddImage(dest, image, nil)
-    guard CGImageDestinationFinalize(dest) else {
-      throw OpenRouterError.upstream(message: "Could not finalize PNG encoding.")
-    }
-    return data as Data
   }
 }

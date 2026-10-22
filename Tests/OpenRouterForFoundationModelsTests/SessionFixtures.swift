@@ -14,23 +14,39 @@ enum SessionFixture {
   }
 
   /// A model with explicit (catalog-like) capabilities and a scripted transport.
+  ///
+  /// Retries are off unless `options` says otherwise: suites that assert how
+  /// one failure is mapped script exactly one reply. `RetryTests` turns them on.
   static func model(
     id: String,
-    transport: ScriptedOpenRouterTransport,
+    transport: any OpenRouterHTTPTransport,
     guidedGeneration: Bool = false,
-    reasoning: Bool = false
+    reasoning: Bool = false,
+    vision: Bool = false,
+    options: OpenRouterRequestOptions = OpenRouterRequestOptions(retry: .disabled)
   ) -> OpenRouterLanguageModel {
     let model = OpenRouterModel(
       id: id,
       capabilities: .init(
         toolCalling: true,
         guidedGeneration: guidedGeneration,
+        vision: vision,
         reasoning: reasoning
       ),
       reasoning: reasoning ? .init(supportedEfforts: [.high, .medium, .low]) : nil,
       isCatalogBacked: true
     )
-    return OpenRouterLanguageModel(name: model, auth: .apiKey("fixture"), transport: transport)
+    return OpenRouterLanguageModel(
+      name: model,
+      auth: .apiKey("fixture"),
+      transport: transport,
+      requestOptions: options
+    )
+  }
+
+  /// The UTF-8 text of a recorded request body.
+  static func text(_ body: Data) -> String {
+    String(decoding: body, as: UTF8.self)
   }
 
   /// JSON-encodes a Swift string (quotes included) for hand-written chunks.

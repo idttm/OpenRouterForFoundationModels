@@ -32,6 +32,7 @@ Server-side `LanguageModel` backed by OpenRouter Chat Completions.
 | `appAttribution` | Optional referer / title headers |
 | `strictCapabilities` | Default `true` — a request needing a capability the model's declared capabilities lack (tools, images, schema, fixed `reasoning:`) throws `LanguageModelError.unsupportedCapability`; framework reasoning hints are dropped quietly |
 | `transport` | `OpenRouterTransportHandle?` — custom HTTP transport, `nil` = `URLSession` |
+| `requestOptions` | `OpenRouterRequestOptions` — retries (on), `session_id`, prompt caching, structured output, image encoding |
 | `uiConfiguration` | `ModelUIConfiguration` for the underlying model |
 | `capabilities` | Foundation Models capability set from catalog flags |
 | `executorConfiguration` | `OpenRouterExecutor.Configuration` |
@@ -52,11 +53,13 @@ init(
   strictCapabilities: Bool = true,
   baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
   timeout: TimeInterval = 120,
-  transport: (any OpenRouterHTTPTransport)? = nil
+  transport: (any OpenRouterHTTPTransport)? = nil,
+  requestOptions: OpenRouterRequestOptions = .default
 )
 
 // Raw id string → id-only model, capabilities .permissiveUnknown
-init(name: String, auth: AuthMode, …, transport: (any OpenRouterHTTPTransport)? = nil)
+init(name: String, auth: AuthMode, …, transport: (any OpenRouterHTTPTransport)? = nil,
+     requestOptions: OpenRouterRequestOptions = .default)
 
 // Catalog-backed; optional applySuggestedReasoning when reasoning is nil
 init(
@@ -76,7 +79,7 @@ Conforms to `LanguageModel` with `Executor == OpenRouterExecutor`.
 
 | Member | Description |
 | --- | --- |
-| `Configuration` | `Hashable` key: model, baseURL, auth, fallbacks, provider, reasoning, plugins, attribution, strict, timeout, transport |
+| `Configuration` | `Hashable` key: model, baseURL, auth, fallbacks, provider, reasoning, plugins, attribution, strict, timeout, transport, request options |
 | `init(configuration:)` | Validates endpoint policy; uses the configuration's transport, else a `URLSession` client |
 | `prewarm(model:transcript:)` | No-op |
 | `respond(to:model:streamingInto:)` | Build → stream SSE → channel events |
@@ -117,6 +120,78 @@ let first: [String: any Sendable] = try await transport.requestJSON(at: 0)
 | `requestJSON(at:)` | Body of request *n* as a dictionary |
 | `remainingReplyCount` | Replies not yet served |
 | `RepliesExhausted` | Thrown when the executor asks for more replies than scripted |
+
+Retries are on by default, so a script with one 429 / 408 / 5xx reply gets a second request (and `RepliesExhausted`) unless the model passes `requestOptions: .init(retry: .disabled)`.
+
+## Request options
+
+### `OpenRouterRequestOptions`
+
+| Member | Default | Description |
+| --- | --- | --- |
+| `retry` | `.default` | `OpenRouterRetryPolicy` |
+| `sessionID` | `nil` | `session_id` on every request of this model value (blank → none) |
+| `promptCaching` | `.off` | `OpenRouterPromptCaching` |
+| `structuredOutput` | `.default` | `OpenRouterStructuredOutput` |
+| `images` | `.default` | `OpenRouterImageEncoding` |
+
+The options are part of `OpenRouterExecutor.Configuration`; values that change per conversation belong in request metadata.
+
+### `OpenRouterRequestMetadata`
+
+Keys for `respond(…, metadata:)` / `streamResponse(…, metadata:)`; values are strings and win over the model's options.
+
+| Key | Sends |
+| --- | --- |
+| `sessionID` (`"openrouter.session_id"`) | `session_id` — one conversation sticks to one provider and reuses its cache |
+| `responseFormatName` (`"openrouter.response_format_name"`) | `response_format.json_schema.name` |
+
+### `OpenRouterRetryPolicy`
+
+| Member | Default | Description |
+| --- | --- | --- |
+| `maxRetries` | `2` | Retries after the first attempt; `0` = off |
+| `initialBackoff` | `0.5` s | First computed wait; doubles per retry |
+| `maxBackoff` | `4` s | Cap on one computed wait |
+| `jitter` | `0.2` | A computed wait is shortened by up to this fraction |
+| `maxServerDelay` | `10` s | Longest `Retry-After` / `X-RateLimit-Reset` wait still waited out; longer → `rateLimited` with `resetDate` |
+| `maxTotalWait` | `12` s | All waits of one request together |
+| `.default`, `.disabled` | | |
+
+Retried, only while nothing of the attempt reached the session: 429, 408, 502, 503, 504 (HTTP or in-stream before any delta), and `URLError` `.networkConnectionLost`, `.cannotConnectToHost`, `.cannotFindHost`, `.dnsLookupFailed` before a response. Never: other 4xx, 500, decoding failures, cancellation (a cancelled wait throws `CancellationError`). A retried step reports `OpenRouterUsageMetadata.attempts`; a mapped error after retries carries `OpenRouterErrorMetadata.attempts`.
+
+### `OpenRouterPromptCaching`
+
+| Member | Description |
+| --- | --- |
+| `isEnabled`, `ttl` (`.fiveMinutes` / `.oneHour`, `nil` = provider default) | `cache_control: {type: "ephemeral", ttl?}` |
+| `cachesLatestUserMessage` | Also mark the last user message (default `true`) |
+| `modelPrefixes` | Model id prefixes that get breakpoints; default `explicitBreakpointPrefixes` = `anthropic/`, `google/gemini`, `qwen/` |
+| `.off`, `.automatic` | Off / system prompt + last user message for those families |
+| `appliesTo(modelID:)` | Whether a request to that model gets breakpoints |
+
+A breakpoint turns the message content into parts and sets `cache_control` on the last non-empty text part.
+
+### `OpenRouterStructuredOutput`
+
+| Member | Description |
+| --- | --- |
+| `strictness` | `.whenCompatible` (default: `strict: true` only for an object root whose every object lists all properties as required, no `allOf`/`oneOf`) or `.never` |
+| `name` | `.fixed("response")` (default) or `.schemaName` (`GenerationSchema.name`); sanitized to `[A-Za-z0-9_-]{1,64}` |
+
+Schemas keep their property order and the guides `minimum`, `maximum`, `minItems`, `maxItems`, `pattern`, `enum`; tool parameters keep their order too.
+
+### `OpenRouterImageEncoding`
+
+| Member | Default | Description |
+| --- | --- | --- |
+| `maxLongEdge` | `1568` | Long edge images are scaled down to; `nil` keeps the size |
+| `format` | `.automatic` | JPEG for JPEG/HEIC sources and images over `pngMaxLongEdge`, else PNG; `.png` always PNG |
+| `jpegQuality` | `0.8` | |
+| `pngMaxLongEdge` | `768` | |
+| `.default`, `.original` | | `.original` = full-size PNG (0.1.x) |
+
+Encoded images are cached (32 entries / 24 MB, least recently used out) by a SHA-256 digest of pixels, orientation and settings.
 
 ---
 
@@ -343,6 +418,7 @@ Every `LanguageModelError` the package throws carries `OpenRouterErrorMetadata` 
 | `errorCode` | OpenRouter / provider error code text |
 | `retryAfterSeconds` | `Retry-After` seconds (rate limits) |
 | `moderationReasons`, `providerName` | Moderation details (guardrail violations) |
+| `attempts` | HTTP attempts (`Int`) when the request was retried before failing |
 
 ## Usage and cost
 
@@ -356,6 +432,7 @@ Every `LanguageModelError` the package throws carries `OpenRouterErrorMetadata` 
 | `isBYOK` | usage metadata + entry | `Bool` |
 | `cacheWriteTokens` | usage metadata | Prompt-cache tokens written |
 | `model`, `generationID` | usage metadata + entry | Served model id, OpenRouter generation id |
+| `attempts` | usage metadata + entry | HTTP attempts (`Int`), only when the step was retried; `attempts(from:)` reads it (1 when absent) |
 
 ```swift
 let response = try await session.respond(to: "…")

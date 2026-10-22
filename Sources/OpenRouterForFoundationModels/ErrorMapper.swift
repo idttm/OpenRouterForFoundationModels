@@ -30,6 +30,9 @@ public enum OpenRouterErrorMetadata {
   public static let moderationReasons = "openrouter.moderation_reasons"
   /// Provider that produced the failure (`String`), when reported.
   public static let providerName = "openrouter.provider_name"
+  /// HTTP attempts made before the failure surfaced (`Int`), present only
+  /// when the request was retried (see ``OpenRouterRetryPolicy``).
+  public static let attempts = "openrouter.attempts"
 }
 
 extension LanguageModelError {
@@ -96,6 +99,29 @@ enum ErrorMapper {
       return OpenRouterError.upstream(
         message: OpenRouterError.sanitize(error.localizedDescription)
       )
+    }
+  }
+
+  /// Maps a failure that surfaced after `attempts` HTTP attempts; a mapped
+  /// `LanguageModelError` records the count under ``OpenRouterErrorMetadata/attempts``.
+  static func map(_ error: any Error, attempts: Int) -> any Error {
+    let mapped = map(error)
+    guard attempts > 1, let model = mapped as? LanguageModelError else { return mapped }
+    switch model {
+    case .rateLimited(var value):
+      value.metadata[OpenRouterErrorMetadata.attempts] = attempts
+      return LanguageModelError.rateLimited(value)
+    case .timeout(var value):
+      value.metadata[OpenRouterErrorMetadata.attempts] = attempts
+      return LanguageModelError.timeout(value)
+    case .guardrailViolation(var value):
+      value.metadata[OpenRouterErrorMetadata.attempts] = attempts
+      return LanguageModelError.guardrailViolation(value)
+    case .contextSizeExceeded(var value):
+      value.metadata[OpenRouterErrorMetadata.attempts] = attempts
+      return LanguageModelError.contextSizeExceeded(value)
+    default:
+      return model
     }
   }
 

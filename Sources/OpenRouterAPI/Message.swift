@@ -19,6 +19,10 @@ package struct Message: Sendable, Hashable, Codable {
   package var reasoning: String?
   /// Structured reasoning details for providers that require them.
   package var reasoningDetails: [JSONValue]?
+  /// Prompt-cache breakpoint. When set, `content` is sent as content parts and
+  /// the last non-empty text part carries `cache_control` (providers cache the
+  /// prompt up to and including that part). Empty content gets no breakpoint.
+  package var cacheControl: CacheControl? = nil
 
   package init(
     role: Role,
@@ -27,7 +31,8 @@ package struct Message: Sendable, Hashable, Codable {
     toolCallID: String? = nil,
     toolCalls: [ToolCall]? = nil,
     reasoning: String? = nil,
-    reasoningDetails: [JSONValue]? = nil
+    reasoningDetails: [JSONValue]? = nil,
+    cacheControl: CacheControl? = nil
   ) {
     self.role = role
     self.content = content
@@ -36,6 +41,7 @@ package struct Message: Sendable, Hashable, Codable {
     self.toolCalls = toolCalls
     self.reasoning = reasoning
     self.reasoningDetails = reasoningDetails
+    self.cacheControl = cacheControl
   }
 
   package static func system(_ text: String) -> Message {
@@ -59,6 +65,71 @@ package struct Message: Sendable, Hashable, Codable {
     case toolCallID = "tool_call_id"
     case toolCalls = "tool_calls"
     case reasoningDetails = "reasoning_details"
+  }
+
+  package func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(role, forKey: .role)
+    if let cacheControl, let parts = content?.partsMarkingLastText(with: cacheControl) {
+      try c.encode(parts, forKey: .content)
+    } else {
+      try c.encodeIfPresent(content, forKey: .content)
+    }
+    try c.encodeIfPresent(name, forKey: .name)
+    try c.encodeIfPresent(toolCallID, forKey: .toolCallID)
+    try c.encodeIfPresent(toolCalls, forKey: .toolCalls)
+    try c.encodeIfPresent(reasoning, forKey: .reasoning)
+    try c.encodeIfPresent(reasoningDetails, forKey: .reasoningDetails)
+  }
+}
+
+/// A prompt-cache breakpoint (`cache_control`), as Anthropic, Gemini and Qwen
+/// models on OpenRouter take it on a content part.
+package struct CacheControl: Sendable, Hashable, Codable {
+  package var type: String
+  /// `"5m"` (provider default) or `"1h"`; omitted when `nil`.
+  package var ttl: String?
+
+  package init(type: String = "ephemeral", ttl: String? = nil) {
+    self.type = type
+    self.ttl = ttl
+  }
+}
+
+/// A content part sent with an optional `cache_control` next to its own keys.
+package struct CacheablePart: Sendable, Hashable, Encodable {
+  package var part: ContentPart
+  package var cacheControl: CacheControl?
+
+  private enum CodingKeys: String, CodingKey {
+    case cacheControl = "cache_control"
+  }
+
+  package func encode(to encoder: Encoder) throws {
+    try part.encode(to: encoder)
+    guard let cacheControl else { return }
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(cacheControl, forKey: .cacheControl)
+  }
+}
+
+extension MessageContent {
+  /// The content as parts with `cacheControl` on its last non-empty text part,
+  /// or `nil` when there is no such part.
+  package func partsMarkingLastText(with cacheControl: CacheControl) -> [CacheablePart]? {
+    let parts: [ContentPart]
+    switch self {
+    case .text(let text): parts = [.text(text: text)]
+    case .parts(let list): parts = list
+    }
+    let marked = parts.lastIndex {
+      if case .text(let text) = $0 { return !text.isEmpty }
+      return false
+    }
+    guard let marked else { return nil }
+    return parts.indices.map {
+      CacheablePart(part: parts[$0], cacheControl: $0 == marked ? cacheControl : nil)
+    }
   }
 }
 

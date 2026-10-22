@@ -40,6 +40,14 @@ public enum OpenRouterUsageMetadata {
   public static let model = "openrouter.model"
   /// OpenRouter's generation id for this step (`String`), usable with `/generation`.
   public static let generationID = "openrouter.request_id"
+  /// HTTP attempts this step took (`Int`), present only when it was retried
+  /// (see ``OpenRouterRetryPolicy``); absent means one attempt.
+  public static let attempts = "openrouter.attempts"
+
+  /// HTTP attempts of the step `usage` belongs to (1 when it was not retried).
+  public static func attempts(from usage: LanguageModelSession.Usage) -> Int {
+    number(usage.metadata[Self.attempts]).map { Int($0) } ?? 1
+  }
 
   /// The cost of the turn a response belongs to, summed over all its tool
   /// rounds. `nil` when OpenRouter reported no cost.

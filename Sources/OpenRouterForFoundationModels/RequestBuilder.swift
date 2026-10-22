@@ -20,9 +20,10 @@ enum RequestBuilder {
     provider: ProviderPreferences? = nil,
     fixedReasoning: OpenRouterReasoning? = nil,
     plugins: [OpenRouterPlugin] = [],
-    strictCapabilities: Bool = true
+    strictCapabilities: Bool = true,
+    options: OpenRouterRequestOptions = .default
   ) throws -> Built {
-    var messages = try transcriptMessages(from: request.transcript)
+    var messages = try transcriptMessages(from: request.transcript, images: options.images)
 
     let tools = try resolveTools(
       request.enabledToolDefinitions,
@@ -67,16 +68,56 @@ enum RequestBuilder {
         includeInPrompt: request.contextOptions.includeSchemaInPrompt ?? true,
         model: model,
         strict: strictCapabilities,
+        options: options.structuredOutput,
+        requestedName: OpenRouterRequestMetadata.string(
+          OpenRouterRequestMetadata.responseFormatName,
+          in: request.metadata
+        ),
         to: &req
       )
     }
 
+    // After the schema hint, which rewrites the system message.
+    applyPromptCaching(options.promptCaching, modelID: model.id, to: &req)
+    req.sessionID =
+      OpenRouterRequestMetadata.string(OpenRouterRequestMetadata.sessionID, in: request.metadata)
+      ?? options.sessionID.flatMap(nonBlank)
+
     return Built(request: req, isStructured: isStructured)
+  }
+
+  // MARK: - Prompt caching
+
+  /// Marks the system prompt and (optionally) the last user message with a
+  /// `cache_control` breakpoint, for model families that need explicit ones.
+  static func applyPromptCaching(
+    _ caching: OpenRouterPromptCaching,
+    modelID: String,
+    to req: inout ChatCompletionRequest
+  ) {
+    guard caching.appliesTo(modelID: modelID) else { return }
+    let breakpoint = caching.cacheControl
+    if let system = req.messages.firstIndex(where: { $0.role == .system }) {
+      req.messages[system].cacheControl = breakpoint
+    }
+    if caching.cachesLatestUserMessage,
+      let user = req.messages.lastIndex(where: { $0.role == .user })
+    {
+      req.messages[user].cacheControl = breakpoint
+    }
+  }
+
+  private static func nonBlank(_ value: String) -> String? {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
   }
 
   // MARK: - Transcript → messages
 
-  private static func transcriptMessages(from transcript: Transcript) throws -> [Message] {
+  private static func transcriptMessages(
+    from transcript: Transcript,
+    images: OpenRouterImageEncoding
+  ) throws -> [Message] {
     var messages: [Message] = []
     var systemParts: [String] = []
 
@@ -88,7 +129,7 @@ enum RequestBuilder {
 
       case .prompt(let p):
         messages.append(
-          Message(role: .user, content: try messageContent(from: p.segments))
+          Message(role: .user, content: try messageContent(from: p.segments, images: images))
         )
 
       case .response(let r):
@@ -292,6 +333,8 @@ enum RequestBuilder {
     includeInPrompt: Bool,
     model: OpenRouterModel,
     strict: Bool,
+    options: OpenRouterStructuredOutput,
+    requestedName: String?,
     to req: inout ChatCompletionRequest
   ) throws {
     guard model.capabilities.guidedGeneration else {
@@ -303,7 +346,13 @@ enum RequestBuilder {
       }
       return
     }
-    applyStructuredOutput(schema, includeInPrompt: includeInPrompt, to: &req)
+    applyStructuredOutput(
+      schema,
+      includeInPrompt: includeInPrompt,
+      options: options,
+      requestedName: requestedName,
+      to: &req
+    )
   }
 
   private static func modelsChain(primary: String, fallbacks: [String]) -> [String]? {

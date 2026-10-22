@@ -20,6 +20,9 @@ package struct ChatCompletionRequest: Sendable, Codable {
   package var plugins: [OpenRouterPlugin]?
   package var reasoning: ReasoningConfig?
   package var user: String?
+  /// OpenRouter `session_id`: groups the requests of one conversation so they
+  /// stick to one provider and reuse its prompt cache. Chosen by the host.
+  package var sessionID: String?
 
   package init(
     model: String? = nil,
@@ -39,7 +42,8 @@ package struct ChatCompletionRequest: Sendable, Codable {
     provider: ProviderPreferences? = nil,
     plugins: [OpenRouterPlugin]? = nil,
     reasoning: ReasoningConfig? = nil,
-    user: String? = nil
+    user: String? = nil,
+    sessionID: String? = nil
   ) {
     self.model = model
     self.messages = messages
@@ -59,6 +63,7 @@ package struct ChatCompletionRequest: Sendable, Codable {
     self.plugins = plugins
     self.reasoning = reasoning
     self.user = user
+    self.sessionID = sessionID
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -69,6 +74,7 @@ package struct ChatCompletionRequest: Sendable, Codable {
     case maxTokens = "max_tokens"
     case toolChoice = "tool_choice"
     case responseFormat = "response_format"
+    case sessionID = "session_id"
   }
 }
 
@@ -112,7 +118,8 @@ package enum ResponseFormat: Sendable, Hashable, Codable {
       var s = c.nestedContainer(keyedBy: SchemaKeys.self, forKey: .jsonSchema)
       try s.encode(name, forKey: .name)
       try s.encode(strict, forKey: .strict)
-      try s.encode(schema, forKey: .schema)
+      // Schemas keep their property order on the wire (see `OrderedSchema`).
+      try s.encode(OrderedSchema(schema), forKey: .schema)
     }
   }
 }

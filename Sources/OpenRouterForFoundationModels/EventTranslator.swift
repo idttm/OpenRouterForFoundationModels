@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import OpenRouterAPI
+import Synchronization
 
 // MARK: - Translated events
 
@@ -103,6 +104,25 @@ extension LanguageModelExecutorGenerationChannel: GenerationEventSink {
   }
 }
 
+/// Forwards events and remembers whether any reached the session, which is
+/// what decides whether a failed attempt may be retried.
+final class DeliveryTrackingSink<Base: GenerationEventSink>: GenerationEventSink {
+  let base: Base
+  private let flag = Mutex(false)
+
+  init(base: Base) {
+    self.base = base
+  }
+
+  /// Whether at least one event was forwarded.
+  var delivered: Bool { flag.withLock { $0 } }
+
+  func emit(_ event: TranslatedEvent) async {
+    flag.withLock { $0 = true }
+    await base.emit(event)
+  }
+}
+
 // MARK: - Translator
 
 /// Translates OpenAI-style SSE chunks into Foundation Models channel events.
@@ -148,11 +168,15 @@ struct EventTranslator: Sendable {
     self.priorTurnCost = priorTurnCost
   }
 
+  /// - Parameter attempt: Which HTTP attempt this stream is (1 unless the
+  ///   executor retried); more than one is reported in the step's metadata.
   func translate(
     _ chunks: AsyncThrowingStream<StreamChunk, Error>,
-    into sink: some GenerationEventSink
+    into sink: some GenerationEventSink,
+    attempt: Int = 1
   ) async throws {
     var state = StepState()
+    state.attempts = attempt
 
     for try await chunk in chunks {
       try Task.checkCancellation()
@@ -330,6 +354,9 @@ struct EventTranslator: Sendable {
     if let byok = state.usage?.isByok {
       values[OpenRouterUsageMetadata.isBYOK] = GeneratedContent(byok)
     }
+    if state.attempts > 1 {
+      values[OpenRouterUsageMetadata.attempts] = GeneratedContent(state.attempts)
+    }
     return values
   }
 
@@ -371,6 +398,8 @@ private struct StepState {
   var toolCallOrder: [Int] = []
   var reasoning = ReasoningDetailsMerger()
   var reasoningEmittedFragments = 0
+  /// HTTP attempts this step took (retries before any content + 1).
+  var attempts = 1
 }
 
 /// One provider tool call (keyed by its stream `index`) while it streams.

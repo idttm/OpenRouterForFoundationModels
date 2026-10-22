@@ -24,6 +24,18 @@ package struct ToolDefinition: Sendable, Hashable, Codable {
       self.description = description
       self.parameters = parameters
     }
+
+    private enum CodingKeys: String, CodingKey {
+      case name, description, parameters
+    }
+
+    package func encode(to encoder: Encoder) throws {
+      var c = encoder.container(keyedBy: CodingKeys.self)
+      try c.encode(name, forKey: .name)
+      try c.encodeIfPresent(description, forKey: .description)
+      // Arguments are generated in schema order, so the order is kept on the wire.
+      try c.encode(OrderedSchema(parameters), forKey: .parameters)
+    }
   }
 }
 

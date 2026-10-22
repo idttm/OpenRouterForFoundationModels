@@ -25,6 +25,8 @@ public struct OpenRouterLanguageModel: Sendable {
   public let strictCapabilities: Bool
   /// Custom HTTP transport (scripted tests, host networking); `nil` uses `URLSession`.
   public let transport: OpenRouterTransportHandle?
+  /// Retries, session id, prompt caching, structured output and image encoding.
+  public let requestOptions: OpenRouterRequestOptions
   let authMode: AuthMode
 
   public static let defaultBaseURL = URL(string: "https://openrouter.ai/api/v1")!
@@ -47,6 +49,8 @@ public struct OpenRouterLanguageModel: Sendable {
   ///   - baseURL: Override for proxies (use with ``AuthMode/proxied``).
   ///   - transport: Custom HTTP transport. `nil` (default) uses `URLSession`.
   ///     Pass a scripted transport to run sessions in tests without a network.
+  ///   - requestOptions: Retries (on by default), `session_id`, prompt-cache
+  ///     breakpoints, structured-output naming / `strict`, image encoding.
   public init(
     name: OpenRouterModel,
     auth: AuthMode,
@@ -58,7 +62,8 @@ public struct OpenRouterLanguageModel: Sendable {
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
     timeout: TimeInterval = 120,
-    transport: (any OpenRouterHTTPTransport)? = nil
+    transport: (any OpenRouterHTTPTransport)? = nil,
+    requestOptions: OpenRouterRequestOptions = .default
   ) {
     self.transport = transport.map(OpenRouterTransportHandle.init)
     self.model = name
@@ -71,6 +76,7 @@ public struct OpenRouterLanguageModel: Sendable {
     self.strictCapabilities = strictCapabilities
     self.baseURL = baseURL
     self.timeout = timeout
+    self.requestOptions = requestOptions
   }
 
   /// Convenience: raw model id string.
@@ -92,7 +98,8 @@ public struct OpenRouterLanguageModel: Sendable {
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
     timeout: TimeInterval = 120,
-    transport: (any OpenRouterHTTPTransport)? = nil
+    transport: (any OpenRouterHTTPTransport)? = nil,
+    requestOptions: OpenRouterRequestOptions = .default
   ) {
     self.init(
       name: OpenRouterModel(id: name),
@@ -105,7 +112,8 @@ public struct OpenRouterLanguageModel: Sendable {
       strictCapabilities: strictCapabilities,
       baseURL: baseURL,
       timeout: timeout,
-      transport: transport
+      transport: transport,
+      requestOptions: requestOptions
     )
   }
 
@@ -123,7 +131,8 @@ public struct OpenRouterLanguageModel: Sendable {
     strictCapabilities: Bool = true,
     baseURL: URL = OpenRouterLanguageModel.defaultBaseURL,
     timeout: TimeInterval = 120,
-    transport: (any OpenRouterHTTPTransport)? = nil
+    transport: (any OpenRouterHTTPTransport)? = nil,
+    requestOptions: OpenRouterRequestOptions = .default
   ) {
     let resolvedReasoning = reasoning ?? (applySuggestedReasoning ? catalogModel.suggestedReasoning : nil)
     self.init(
@@ -137,7 +146,8 @@ public struct OpenRouterLanguageModel: Sendable {
       strictCapabilities: strictCapabilities,
       baseURL: baseURL,
       timeout: timeout,
-      transport: transport
+      transport: transport,
+      requestOptions: requestOptions
     )
   }
 
@@ -172,7 +182,8 @@ extension OpenRouterLanguageModel: LanguageModel {
       appAttribution: appAttribution,
       strictCapabilities: strictCapabilities,
       timeout: timeout,
-      transport: transport
+      transport: transport,
+      requestOptions: requestOptions
     )
   }
 }

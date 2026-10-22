@@ -260,6 +260,18 @@ Failures arrive as Foundation Models errors wherever the SDK has a case, so code
 
 Each `LanguageModelError` from this package still carries its OpenRouter details: `error.openRouterError` (the `OpenRouterError` it corresponds to) and `error.openRouterStatusCode`. Keys are listed in `OpenRouterErrorMetadata`.
 
+### Retries
+
+Requests are retried **before any content reaches the session** (on by default, two retries): 429 (waiting out `Retry-After` / `X-RateLimit-Reset` up to 10 s), 408, 502, 503, 504, the same codes inside an HTTP 200 stream before any delta, and a connection lost before the first byte. Waits back off exponentially with jitter, 12 s in total at most. Nothing is retried after the first text, reasoning or tool-call delta (no duplicated output), on other 4xx, on 500, or after cancellation. A longer server wait fails at once as `rateLimited` with its `resetDate`.
+
+```swift
+OpenRouterLanguageModel(name: id, auth: auth, requestOptions: .init(retry: .disabled))
+OpenRouterLanguageModel(name: id, auth: auth, requestOptions: .init(retry: .init(maxRetries: 4, maxTotalWait: 30)))
+OpenRouterUsageMetadata.attempts(from: response.usage)   // 1 unless the step was retried
+```
+
+A scripted test that expects a single 429/5xx to fail should pass `retry: .disabled` (or script the extra replies).
+
 ## Usage and cost
 
 `session.usage` sums token counts over every step of the session, tool rounds included. Cost travels in usage metadata (`OpenRouterUsageMetadata`):
@@ -271,6 +283,25 @@ let spent = OpenRouterUsageMetadata.totalCost(in: session.transcript)       // w
 ```
 
 Foundation Models keeps no metadata in `session.usage` and reports only the last step in `response.usage`, so the last step of each turn carries the turn total, and every step records its cost on its transcript entry.
+
+## Prompt caching and sticky routing
+
+Give each conversation a `session_id` so its requests stick to one provider and reuse its prompt cache, and turn on `cache_control` breakpoints for the families that need explicit ones (Anthropic; Gemini and Qwen take them too). OpenAI, DeepSeek, Grok and others cache on their own.
+
+```swift
+let model = OpenRouterLanguageModel(name: "anthropic/claude-sonnet-5", auth: auth,
+                                    requestOptions: .init(promptCaching: .automatic))
+try await session.respond(to: prompt,
+                          metadata: [OpenRouterRequestMetadata.sessionID: conversationID])
+```
+
+`.automatic` marks the system prompt (tool definitions sit before it in the cached prefix) and the last user message. A model-wide `requestOptions.sessionID` also works, but it keys the executor, so prefer the per-request metadata for per-conversation ids. Cache reads arrive as `response.usage.input.cachedTokenCount`, writes as `OpenRouterUsageMetadata.cacheWriteTokens`.
+
+## Structured output and images
+
+Schemas keep their declared property order (Foundation Models' `x-order` is written as the order of `properties`, never sent), and guides become JSON Schema keywords: ranges → `minimum`/`maximum`, counts → `minItems`/`maxItems`, patterns → `pattern`, choices → `enum`. `strict: true` is sent only when strict mode accepts the schema (every property required; Foundation Models leaves optional properties out of `required`), otherwise `strict: false`. The format is named `"response"` unless you choose: `structuredOutput: .init(name: .schemaName)` or `.fixed("trip_plan")`, or per request `metadata: [OpenRouterRequestMetadata.responseFormatName: "trip_plan"]`.
+
+Images are scaled to a 1568 px long edge and sent as JPEG (quality 0.8) when they are photos or larger than 768 px, PNG otherwise; each image is encoded once and cached by a digest of its pixels, so history replayed every turn is not re-encoded. `requestOptions: .init(images: .original)` restores full-size PNG.
 
 ## Testing your app without a network
 

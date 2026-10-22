@@ -5,13 +5,6 @@ package struct OpenRouterClient: Sendable {
   package let configuration: Configuration
   private let transport: any HTTPTransport
 
-  private static let jsonEncoder: JSONEncoder = {
-    let e = JSONEncoder()
-    // Stable keys for tests / caching; cost is small vs network.
-    e.outputFormatting = [.sortedKeys]
-    return e
-  }()
-
   private static let jsonDecoder = JSONDecoder()
 
   package init(configuration: Configuration, session: URLSession = .shared) {
@@ -100,7 +93,8 @@ package struct OpenRouterClient: Sendable {
     var req = URLRequest(url: configuration.baseURL.appending(path: "chat/completions"))
     req.httpMethod = "POST"
     applyHeaders(to: &req, extra: headers)
-    req.httpBody = try Self.jsonEncoder.encode(body)
+    // Sorted keys, with schemas spliced in so their property order survives.
+    req.httpBody = try RequestBodyEncoder.encode(body)
     return req
   }
 

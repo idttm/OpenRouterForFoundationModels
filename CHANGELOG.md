@@ -25,8 +25,23 @@ All notable changes to this project are documented here.
 - `OpenRouterHTTPTransport` and a `transport:` parameter on every `OpenRouterLanguageModel` initializer; the transport rides in `OpenRouterExecutor.Configuration` as an `OpenRouterTransportHandle` (hashed by identity), so the framework builds the normal executor with it.
 - `ScriptedOpenRouterTransport` (`@_spi(Testing)`): scripted replies and recorded requests for host tests without a network.
 
+- `OpenRouterRequestOptions` (`requestOptions:` on every `OpenRouterLanguageModel` initializer and in `OpenRouterExecutor.Configuration`): retries, `session_id`, prompt caching, structured output and image encoding in one value.
+- **Retries** (`OpenRouterRetryPolicy`, on by default: two retries, 0.5 s / 1 s with jitter, server waits up to 10 s, 12 s in total): 429 honouring `Retry-After` / `X-RateLimit-Reset`, 408/502/503/504 (HTTP, or in an HTTP 200 stream before any delta) and connections lost before the first byte. Never after the first text/reasoning/tool-call delta, on other 4xx, 500, or cancellation. `OpenRouterUsageMetadata.attempts` / `attempts(from:)` and `OpenRouterErrorMetadata.attempts` report the count.
+- **Sticky routing and prompt caching**: `session_id` from `OpenRouterRequestMetadata.sessionID` (per request) or `requestOptions.sessionID`; `OpenRouterPromptCaching.automatic` puts `cache_control` breakpoints on the system prompt and the last user message for `anthropic/`, `google/gemini`, `qwen/` models (configurable prefixes, optional `1h` TTL).
+- **Structured output**: `OpenRouterStructuredOutput` names the response format (`.fixed`, `.schemaName`, or `OpenRouterRequestMetadata.responseFormatName` per request) and sets `strict` by policy (`.whenCompatible` default, `.never`).
+- **Images**: `OpenRouterImageEncoding` (default long edge 1568 px, JPEG 0.8 for photos and images over 768 px, PNG otherwise; `.original` = full-size PNG); each image is encoded once, cached by a SHA-256 digest of its pixels, orientation and settings.
+
+### Changed (wire)
+
+- Schemas (response format and tool parameters) keep their declared property order: `x-order` is written as the order of `properties` and no longer sent; the request body is otherwise still encoded with sorted keys.
+- Generation guides reach the schema: `minimum`, `maximum`, `minItems`, `maxItems`, `pattern` (previously stripped).
+- `strict: true` only when strict mode accepts the schema (object root, every property required, no `allOf` / `oneOf`); schemas with optional properties are sent with `strict: false` (previously always `true`).
+- Images are scaled and JPEG-encoded by default (previously full-resolution PNG every request).
+- Retries are on by default: a scripted test with one retryable failure now makes a second request.
+
 ### Tests
 
+- New suites `RetryTests`, `PromptCachingTests`, `SchemaFidelityTests`, `ImageEncodingTests` (sessions on scripted transports) and `OrderedSchemaEncodeTests`. `SessionFixture.model` turns retries off so error-mapping suites keep scripting one reply.
 - Session suites now run on the public transport hook (no test-only forwarding executor) and assert `tool_call_id` replay, parallel calls, trimmed transcripts, usage and cost over two rounds, merged reasoning replay and error mapping per status. Event translation is asserted by value. Vacuous assertions were replaced. Live tests are disabled, not failed, without `OPENROUTER_API_KEY`.
 
 ### Known SDK behaviour
@@ -35,11 +50,9 @@ All notable changes to this project are documented here.
 
 ### Deferred
 
-- Schema fidelity: property order, numeric / array / pattern guides, `strict` only when every property is required, schema name from `GenerationSchema.name`.
-- Prompt caching (`cache_control`) and sticky routing (`session_id`); per-request options through `request.metadata`; automatic `provider.require_parameters`.
-- Retries with backoff before the first byte.
+- Automatic `provider.require_parameters`; `user`, `parallel_tool_calls` and provider overrides per request; top-level `cache_control`; per-tool `strict`.
 - Server tools (`openrouter:web_search`, …) and `url_citation` annotations; the docs still describe the deprecated `web` plugin.
-- Image downscaling, JPEG, `detail`, URL passthrough and labels.
+- Image `detail`, URL passthrough and labels.
 - Context sizes parsed from error messages; `finish_reason: length` as an error.
 
 ## 0.1.2 — 2026-09-19

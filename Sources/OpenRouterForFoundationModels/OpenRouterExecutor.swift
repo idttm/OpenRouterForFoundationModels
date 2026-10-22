@@ -23,6 +23,8 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
     /// Custom HTTP transport; `nil` uses `URLSession`. Part of the executor's
     /// identity, so a model with its own transport gets its own executor.
     public let transport: OpenRouterTransportHandle?
+    /// Retries, session id, prompt caching, structured output and images.
+    public let requestOptions: OpenRouterRequestOptions
 
     public init(
       model: OpenRouterModel,
@@ -35,7 +37,8 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       appAttribution: AppAttribution? = nil,
       strictCapabilities: Bool = true,
       timeout: TimeInterval,
-      transport: OpenRouterTransportHandle? = nil
+      transport: OpenRouterTransportHandle? = nil,
+      requestOptions: OpenRouterRequestOptions = .default
     ) {
       self.model = model
       self.baseURL = baseURL
@@ -48,6 +51,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       self.strictCapabilities = strictCapabilities
       self.timeout = timeout
       self.transport = transport
+      self.requestOptions = requestOptions
     }
   }
 
@@ -108,7 +112,8 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
         provider: configuration.provider,
         fixedReasoning: configuration.fixedReasoning,
         plugins: configuration.plugins,
-        strictCapabilities: configuration.strictCapabilities
+        strictCapabilities: configuration.strictCapabilities,
+        options: configuration.requestOptions
       )
 
       // 3. Stream SSE and translate chunks into channel events. Earlier tool
@@ -118,21 +123,57 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
         priorTurnCost: OpenRouterUsageMetadata.priorTurnCost(in: request.transcript)
       )
       try await stream(built.request, with: translator, into: channel)
-    } catch {
+    } catch let failure as RetriedFailure {
       // 4. Never surface package-internal APIError to callers.
+      throw ErrorMapper.map(failure.underlying, attempts: failure.attempts)
+    } catch {
       throw ErrorMapper.map(error)
     }
   }
 
   // MARK: - Private
 
+  /// Streams one model step, retrying per ``OpenRouterRetryPolicy`` while no
+  /// event of the failed attempt has reached the channel.
   private func stream(
     _ request: ChatCompletionRequest,
     with translator: EventTranslator,
     into channel: LanguageModelExecutorGenerationChannel
   ) async throws {
     let headers = try await authHeaders()
-    try await translator.translate(client.stream(request, headers: headers), into: channel)
+    let policy = configuration.requestOptions.retry
+    let environment = policy.environment ?? .live
+    var attempt = 1
+    var waited: TimeInterval = 0
+
+    while true {
+      let sink = DeliveryTrackingSink(base: channel)
+      do {
+        try await translator.translate(
+          client.stream(request, headers: headers),
+          into: sink,
+          attempt: attempt
+        )
+        return
+      } catch {
+        guard !sink.delivered, !Task.isCancelled,
+          let delay = policy.delay(
+            beforeRetry: attempt,
+            after: error,
+            waited: waited,
+            now: environment.now(),
+            random: environment.random()
+          )
+        else {
+          if attempt > 1 { throw RetriedFailure(underlying: error, attempts: attempt) }
+          throw error
+        }
+        // Cancellation ends the wait with CancellationError, never a retry.
+        try await environment.sleep(delay)
+        waited += delay
+        attempt += 1
+      }
+    }
   }
 
   private func authHeaders() async throws -> [String: String] {
