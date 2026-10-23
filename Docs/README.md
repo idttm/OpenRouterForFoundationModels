@@ -27,6 +27,7 @@ Guides for **OpenRouterForFoundationModels** — a Swift package that bridges [O
 | --- | --- |
 | [DemoApp.md](./DemoApp.md) | OpenRouterDemo iOS 27 reference app |
 | [FeatureMatrix.md](./FeatureMatrix.md) | Capability checklist (package ↔ demo ↔ docs) |
+| [Benchmarks.md](./Benchmarks.md) | Agent benchmark results against a hand-written loop, and how to reproduce them |
 | [Testing.md](./Testing.md) | Offline and live test suites, free models, commands |
 | [MAINTENANCE.md](./MAINTENANCE.md) | Keep package, demo, and docs aligned on API churn |
 | [Publishing.md](./Publishing.md) | Maintainer guide: public repo, tags, SPM URL, key hygiene |
