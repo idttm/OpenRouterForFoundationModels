@@ -337,6 +337,16 @@ let policy = OpenRouterStepPolicy { step in
 try await session.respond(to: prompt, metadata: ["myapp.turn": turnID])
 ```
 
+## Benchmarks
+
+On an agentic benchmark from a production iOS assistant app (19 hard multi-step
+requests, 16 connector requests, 39 everyday requests), the package with a
+per-step policy matched the app's hand-written agent loop on the same model.
+Per-run results, cost basis and caveats are in **[Docs/Benchmarks.md](Docs/Benchmarks.md)**.
+[`Examples/AgentBenchmark`](Examples/AgentBenchmark/README.md) is a runnable
+version with 20 invented scenarios. Run it with your own key
+(`swift run AgentBenchmark`); it has offline smoke tests (`swift test`).
+
 ## Testing your app without a network
 
 Pass a transport to any `OpenRouterLanguageModel` initializer. The framework still builds the real executor, so your tests see the exact request JSON (tool schemas, `tool_call_id`s, reasoning) and can script any reply:
@@ -416,6 +426,7 @@ Start at **[Docs/README.md](Docs/README.md)** (full table of contents).
 | [Docs/DemoApp.md](Docs/DemoApp.md) | iOS demo map (tabs → APIs) |
 | [Docs/FeatureMatrix.md](Docs/FeatureMatrix.md) | Capability checklist (package ↔ demo ↔ docs) |
 | [Docs/Testing.md](Docs/Testing.md) | Offline / live suites and commands |
+| [Docs/Benchmarks.md](Docs/Benchmarks.md) | Agent benchmark results and how to reproduce them |
 | [Docs/MAINTENANCE.md](Docs/MAINTENANCE.md) | Keep package, demo, and docs in sync |
 | [Docs/Publishing.md](Docs/Publishing.md) | Maintainer release checklist |
 

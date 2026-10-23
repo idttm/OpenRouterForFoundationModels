@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Docs
+
+- `Docs/Benchmarks.md`: agent benchmark results against a hand-written agent loop (per-run pass rates, cost basis, latency, caveats), and `Examples/AgentBenchmark`, a runnable benchmark with 20 invented scenarios, a per-step policy, per-category pass rate, tokens, cost and latency, and offline smoke tests. The library's products are unchanged.
+
 ## 0.3.0 — 2026-10-22
 
 A per-step policy: each model request of a turn (every tool round and the answer) can offer its own tools, set its own `tool_choice` and `parallel_tool_calls`, and carry a one-off instruction. Additive; 0.2.0 code compiles unchanged and, without a policy, sends the same request bodies.
