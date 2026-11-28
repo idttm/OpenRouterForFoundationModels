@@ -159,26 +159,14 @@ enum RequestBuilder {
 
       case .prompt(let p):
         messages.append(
-          Message(role: .user, content: try messageContent(from: p.segments, images: images))
+          Message(
+            role: .user,
+            content: try messageContent(from: p.segments, images: images, entry: entry)
+          )
         )
 
       case .response(let r):
-        let content = text(of: r.segments)
-        // Reasoning, response and tool-call entries can arrive in either order
-        // within one assistant turn. Keep their context on the same message.
-        if let last = messages.indices.last, messages[last].role == .assistant {
-          let previous: String
-          if case .text(let value) = messages[last].content {
-            previous = value
-          } else {
-            previous = ""
-          }
-          messages[last].content = .text(
-            [previous, content].filter { !$0.isEmpty }.joined(separator: "\n\n")
-          )
-        } else {
-          messages.append(Message(role: .assistant, content: .text(content)))
-        }
+        appendAssistantText(text(of: r.segments), to: &messages)
 
       case .reasoning(let r):
         let thought = text(of: r.segments, separator: "")
@@ -225,8 +213,24 @@ enum RequestBuilder {
         let body = text(of: out.segments)
         messages.append(.tool(id: out.id, content: body.isEmpty ? "" : body))
 
+      #if canImport(FoundationModels, _version: 2.1.14)
+      // `Transcript.Entry.data` exists from the 27.2 SDKs (FoundationModels
+      // 2.1.14); an older SDK compiles without this case.
+      case .data:
+        // A data entry is a value the model produced (`DataEntryRepresentable`),
+        // so it stays in the assistant turn, in transcript order.
+        if let text = try dataEntryText(entry), !text.isEmpty {
+          appendAssistantText(text, to: &messages)
+        }
+      #endif
+
       @unknown default:
-        break
+        // An entry kind this version does not know is never dropped silently:
+        // sending the conversation without it would change what the model sees.
+        throw ErrorMapper.unsupportedTranscriptContent(
+          [entry],
+          "The transcript holds an entry kind this package cannot send to OpenRouter."
+        )
       }
     }
 
@@ -236,6 +240,26 @@ enum RequestBuilder {
       messages.insert(.system(systemParts.joined(separator: "\n\n")), at: 0)
     }
     return messages
+  }
+
+  /// Adds assistant text to the current assistant message, or starts one.
+  ///
+  /// Reasoning, response, data and tool-call entries can arrive in either
+  /// order within one assistant turn. Keep their context on the same message.
+  private static func appendAssistantText(_ content: String, to messages: inout [Message]) {
+    if let last = messages.indices.last, messages[last].role == .assistant {
+      let previous: String
+      if case .text(let value) = messages[last].content {
+        previous = value
+      } else {
+        previous = ""
+      }
+      messages[last].content = .text(
+        [previous, content].filter { !$0.isEmpty }.joined(separator: "\n\n")
+      )
+    } else {
+      messages.append(Message(role: .assistant, content: .text(content)))
+    }
   }
 
   // MARK: - Tool call / result pairing

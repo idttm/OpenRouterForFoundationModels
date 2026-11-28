@@ -22,7 +22,7 @@ Unlike a single-provider bridge, OpenRouter is a **router**: pick any model id, 
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.3.0")
+  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.3.1")
 ]
 ```
 
@@ -52,7 +52,7 @@ Documentation index: **[Docs/README.md](Docs/README.md)**.
 
 ## Free models, pickers, and dynamic config
 
-Hand-typing a free id like `tencent/hy3:free` does **not** tell you whether tools or reasoning work. The catalog does.
+Hand-typing a free id like `google/gemma-4-26b-a4b-it:free` does **not** tell you whether tools or reasoning work. The catalog does.
 
 ### 1) List free models by use case
 
@@ -103,7 +103,7 @@ let session = LanguageModelSession(model: sessionModel)
 
 ```swift
 // Honest capabilities
-let resolved = try await catalog.resolve(id: "tencent/hy3:free")
+let resolved = try await catalog.resolve(id: "google/gemma-4-26b-a4b-it:free")
 // Soft: unknown id → conservative capabilities (tools/reasoning off until known)
 // Transport / auth failures still throw
 let soft = try await catalog.resolveIfPresent(id: typedByUser)
@@ -385,8 +385,8 @@ Security details (endpoint policy, header sanitization): [Docs/SECURITY.md](Docs
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list --free
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list --use-case agent
-OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --inspect --model tencent/hy3:free
-OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --model tencent/hy3:free --effort high "Hello"
+OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --inspect --model google/gemma-4-26b-a4b-it:free
+OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --model google/gemma-4-26b-a4b-it:free --effort high "Hello"
 ```
 
 ## iOS demo (OpenRouterDemo)

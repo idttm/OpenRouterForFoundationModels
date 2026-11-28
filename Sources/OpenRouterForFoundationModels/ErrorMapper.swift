@@ -141,6 +141,22 @@ enum ErrorMapper {
     )
   }
 
+  /// Transcript content this package cannot send, as the SDK's own error.
+  static func unsupportedTranscriptContent(
+    _ entries: [Transcript.Entry],
+    _ detail: String
+  ) -> LanguageModelError {
+    .unsupportedTranscriptContent(
+      .init(
+        unsupportedContent: entries,
+        debugDescription: detail,
+        metadata: [
+          OpenRouterErrorMetadata.underlyingError: OpenRouterError.unsupportedCapability(detail)
+        ]
+      )
+    )
+  }
+
   /// Map a classified OpenRouter / HTTP `APIError`.
   static func map(_ error: APIError) -> any Error {
     let detail = OpenRouterError.sanitize(error.message)

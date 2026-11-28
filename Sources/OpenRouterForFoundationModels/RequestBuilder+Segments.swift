@@ -3,6 +3,7 @@ import Foundation
 import FoundationModels
 import ImageIO
 import OpenRouterAPI
+import UniformTypeIdentifiers
 
 // MARK: - Transcript segments → message content
 
@@ -22,9 +23,12 @@ extension RequestBuilder {
 
   /// Build user message content: plain text, or multipart when images are present.
   /// Images are encoded per `images` (scaled, JPEG or PNG) and cached by content.
+  /// A data attachment of plain text or JSON is sent as text; any other
+  /// attachment content throws `unsupportedTranscriptContent` naming `entry`.
   static func messageContent(
     from segments: [Transcript.Segment],
-    images: OpenRouterImageEncoding = .default
+    images: OpenRouterImageEncoding = .default,
+    entry: Transcript.Entry? = nil
   ) throws -> MessageContent {
     var parts: [ContentPart] = []
     var plain = ""
@@ -49,8 +53,20 @@ extension RequestBuilder {
             encoding: images
           )
           parts.append(.imageURL(url: dataURL, detail: nil))
+        #if canImport(FoundationModels, _version: 2.1.14)
+        // `Transcript.Attachment.data` exists from the 27.2 SDKs.
+        case .data:
+          let text = try dataAttachmentText(a.content, entry: entry)
+          if !text.isEmpty {
+            parts.append(.text(text: text))
+            plain += text
+          }
+        #endif
         @unknown default:
-          break
+          throw ErrorMapper.unsupportedTranscriptContent(
+            entry.map { [$0] } ?? [],
+            "The prompt holds an attachment kind this package cannot send to OpenRouter."
+          )
         }
       @unknown default:
         break
@@ -66,6 +82,63 @@ extension RequestBuilder {
     }
     return .text(plain)
   }
+
+  // MARK: - Data entries and attachments (27.2 SDKs)
+
+  /// `content` as text when `contentType` is plain text or JSON and the bytes
+  /// are UTF-8; `nil` otherwise.
+  static func dataText(contentType: UTType, content: Data) -> String? {
+    guard contentType.conforms(to: .plainText) || contentType.conforms(to: .json) else {
+      return nil
+    }
+    return String(data: content, encoding: .utf8)
+  }
+
+  #if canImport(FoundationModels, _version: 2.1.14)
+  /// The text of a `.data` transcript entry (plain text or JSON), or `nil`
+  /// for any other entry kind. Other content types throw
+  /// `unsupportedTranscriptContent`.
+  static func dataEntryText(_ entry: Transcript.Entry) throws -> String? {
+    guard #available(iOS 27.2, macOS 27.2, visionOS 27.2, watchOS 27.2, *) else {
+      throw ErrorMapper.unsupportedTranscriptContent(
+        [entry], "A data entry needs OS 27.2 or later.")
+    }
+    guard case .data(let data) = entry else { return nil }
+    guard let text = dataText(contentType: data.contentType, content: data.content) else {
+      throw ErrorMapper.unsupportedTranscriptContent(
+        [entry],
+        "A data entry of type \(data.contentType.identifier) cannot be sent to OpenRouter; "
+          + "only UTF-8 plain text and JSON can."
+      )
+    }
+    return text
+  }
+
+  /// The text of a `.data` attachment (plain text or JSON). Any other
+  /// attachment throws `unsupportedTranscriptContent` naming `entry`.
+  static func dataAttachmentText(
+    _ attachment: Transcript.Attachment,
+    entry: Transcript.Entry?
+  ) throws -> String {
+    let entries = entry.map { [$0] } ?? []
+    guard #available(iOS 27.2, macOS 27.2, visionOS 27.2, watchOS 27.2, *) else {
+      throw ErrorMapper.unsupportedTranscriptContent(
+        entries, "A data attachment needs OS 27.2 or later.")
+    }
+    guard case .data(let data) = attachment else {
+      throw ErrorMapper.unsupportedTranscriptContent(
+        entries, "The prompt holds an attachment kind this package cannot send to OpenRouter.")
+    }
+    guard let text = dataText(contentType: data.contentType, content: data.content) else {
+      throw ErrorMapper.unsupportedTranscriptContent(
+        entries,
+        "A data attachment of type \(data.contentType.identifier) cannot be sent to OpenRouter; "
+          + "only UTF-8 plain text and JSON can."
+      )
+    }
+    return text
+  }
+  #endif
 
   /// Soft-capability path: collapse multipart content to text-only (drop images).
   static func stripImages(_ message: Message) -> Message {

@@ -21,7 +21,7 @@ Add the package dependency:
 dependencies: [
   .package(
     url: "https://github.com/idttm/OpenRouterForFoundationModels.git",
-    from: "0.3.0"
+    from: "0.3.1"
   )
 ]
 ```
@@ -80,7 +80,7 @@ for try await partial in session.streamResponse(to: "Hello") {
 
 ## Free models (recommended path)
 
-Hand-typing an id such as `tencent/hy3:free` does **not** tell you whether tools, reasoning, or vision work. Resolve against the live catalog first.
+Hand-typing an id such as `google/gemma-4-26b-a4b-it:free` does **not** tell you whether tools, reasoning, or vision work. Resolve against the live catalog first.
 
 ### 1. Refresh the catalog
 
@@ -141,7 +141,7 @@ let session = LanguageModelSession(model: sessionModel)
 
 ```swift
 // Throws if the id is not in the catalog after refresh
-let resolved = try await catalog.resolve(id: "tencent/hy3:free")
+let resolved = try await catalog.resolve(id: "google/gemma-4-26b-a4b-it:free")
 
 // Soft on unknown id only — returns capabilities.unknown; rethrows transport errors
 let soft = try await catalog.resolveIfPresent(id: typedByUser)
@@ -215,8 +215,8 @@ OpenRouterLanguageModel(
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list --free
 OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --list --use-case agent
-OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --inspect --model tencent/hy3:free
-OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --model tencent/hy3:free --effort high "Hello"
+OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --inspect --model google/gemma-4-26b-a4b-it:free
+OPENROUTER_API_KEY=sk-or-… swift run OpenRouterExample --model google/gemma-4-26b-a4b-it:free --effort high "Hello"
 ```
 
 ## iOS demo

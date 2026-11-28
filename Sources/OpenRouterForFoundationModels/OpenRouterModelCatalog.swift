@@ -19,7 +19,7 @@ import OpenRouterAPI
 /// // ui.showReasoningControls, ui.effortOptions, ui.supportsTools, …
 ///
 /// // 3) Hand-typed free id → resolve before use
-/// let resolved = try await catalog.resolve(id: "tencent/hy3:free")
+/// let resolved = try await catalog.resolve(id: "google/gemma-4-26b-a4b-it:free")
 /// let model = OpenRouterLanguageModel(
 ///   name: resolved,
 ///   auth: .apiKey(key),

@@ -2,10 +2,24 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 0.3.1 — Unreleased
+
+A patch for the 27.2 SDKs: no transcript content is left out of a request without an error any more. No API change; with 0.3.0 code and a transcript without the new content, the request bodies are the same.
+
+### Fixed
+
+- A `Transcript.Entry.data` entry (new in the iOS / macOS 27.2 SDKs) was dropped from the request without an error. A data entry of plain text or JSON (UTF-8) is now sent as assistant text in its place in the conversation, joined to the assistant message of its turn like a response; any other content type throws `LanguageModelError.unsupportedTranscriptContent` naming the entry. A data entry is a value the model produced (`DataEntryRepresentable`), so it is sent with the assistant role.
+- A `Transcript.Attachment.data` attachment in a prompt is sent as text when it is plain text or JSON, and throws `unsupportedTranscriptContent` otherwise; before, it was dropped. (The framework still refuses data attachments before they reach the model, since the package does not opt into any data attachment type.)
+- A transcript entry or prompt attachment of a kind this version does not know (a later SDK) throws `unsupportedTranscriptContent` instead of being dropped.
+- The two compiler warnings about the unhandled `.data` cases are gone. The new cases are compiled only against SDKs whose FoundationModels module is 2.1.14 or later (`canImport(FoundationModels, _version: 2.1.14)`, the 27.2 SDKs); an older SDK, which has no such cases, skips them.
+
+### Changed
+
+- The user agent is `OpenRouterForFoundationModels/0.3.1 (Swift)`.
 
 ### Docs
 
+- The free-model examples use `google/gemma-4-26b-a4b-it:free`; `tencent/hy3:free` is no longer in OpenRouter's model list.
 - `Docs/Benchmarks.md`: agent benchmark results against a hand-written agent loop (per-run pass rates, cost basis, latency, caveats), and `Examples/AgentBenchmark`, a runnable benchmark with 20 invented scenarios, a per-step policy, per-category pass rate, tokens, cost and latency, and offline smoke tests. The library's products are unchanged.
 
 ## 0.3.0 — 2026-10-22

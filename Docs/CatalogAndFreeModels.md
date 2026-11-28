@@ -2,14 +2,14 @@
 
 ## Why resolve?
 
-Typing `tencent/hy3:free` does not tell the app whether the model supports tools, reasoning, or vision. OpenRouter’s `GET /api/v1/models` does.
+Typing `google/gemma-4-26b-a4b-it:free` does not tell the app whether the model supports tools, reasoning, or vision. OpenRouter’s `GET /api/v1/models` does.
 
 ```swift
 let catalog = OpenRouterModelCatalog(auth: .apiKey(key))
 try await catalog.refresh()
 
 let freeAgents = await catalog.models(for: .freeAgent)
-let resolved = try await catalog.resolve(id: "tencent/hy3:free")
+let resolved = try await catalog.resolve(id: "google/gemma-4-26b-a4b-it:free")
 let ui = resolved.uiConfiguration
 ```
 

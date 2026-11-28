@@ -140,5 +140,5 @@ package struct OpenRouterClient: Sendable {
 }
 
 enum Telemetry {
-  static let userAgent = "OpenRouterForFoundationModels/0.3.0 (Swift)"
+  static let userAgent = "OpenRouterForFoundationModels/0.3.1 (Swift)"
 }
