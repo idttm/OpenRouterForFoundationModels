@@ -29,11 +29,8 @@ public enum AuthMode: Hashable, Sendable {
   /// control characters removed and without the names the package manages
   /// (`Authorization`, `Cookie`, `Host`, `Content-Type`, `User-Agent`,
   /// hop-by-hop fields).
+  /// A relay that needs no headers of its own is `.proxied(headers: [:])`.
   case proxied(headers: [String: String])
-
-  /// No credential and no headers: ``proxied(headers:)`` with none, under the
-  /// same base-URL rule.
-  public static var none: AuthMode { .proxied(headers: [:]) }
 }
 
 extension AuthMode: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {

@@ -12,7 +12,7 @@ import Testing
       isCatalogBacked: true
     )
     let catalog = OpenRouterModelCatalog(
-      client: OpenRouterClient(configuration: .init(auth: .none))
+      client: OpenRouterClient(configuration: .init(auth: .proxied(headers: [:])))
     )
     await catalog.seed([model])
     let hit = try await catalog.resolve(id: "cached/m", refreshIfNeeded: false)
@@ -21,7 +21,7 @@ import Testing
 
   @Test func resolveUnknownThrowsWhenCacheNonEmpty() async throws {
     let catalog = OpenRouterModelCatalog(
-      client: OpenRouterClient(configuration: .init(auth: .none))
+      client: OpenRouterClient(configuration: .init(auth: .proxied(headers: [:])))
     )
     await catalog.seed([OpenRouterModel(id: "only/one", isCatalogBacked: true)])
     do {
@@ -34,7 +34,7 @@ import Testing
 
   @Test func resolveEmptyCacheThrowsCatalogEmpty() async throws {
     let catalog = OpenRouterModelCatalog(
-      client: OpenRouterClient(configuration: .init(auth: .none))
+      client: OpenRouterClient(configuration: .init(auth: .proxied(headers: [:])))
     )
     do {
       _ = try await catalog.resolve(id: "x", refreshIfNeeded: false)
@@ -46,7 +46,7 @@ import Testing
 
   @Test func resolveIfPresentSoftOnlyForUnknownId() async throws {
     let catalog = OpenRouterModelCatalog(
-      client: OpenRouterClient(configuration: .init(auth: .none))
+      client: OpenRouterClient(configuration: .init(auth: .proxied(headers: [:])))
     )
     await catalog.seed([OpenRouterModel(id: "known", isCatalogBacked: true)])
     let soft = try await catalog.resolveIfPresent(id: "unknown:free", refreshIfNeeded: false)
@@ -101,7 +101,7 @@ import Testing
       ),
     ]
     let catalog = OpenRouterModelCatalog(
-      client: OpenRouterClient(configuration: .init(auth: .none))
+      client: OpenRouterClient(configuration: .init(auth: .proxied(headers: [:])))
     )
     await catalog.seed(models)
     let free = await catalog.freeModels()

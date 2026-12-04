@@ -368,7 +368,7 @@ let reply = try await client.send(
 print(reply.text ?? "", reply.model ?? "", reply.usage?.totalTokens ?? 0)
 ```
 
-The client checks where a request goes before it builds or sends anything, with the same rule and the same `AuthMode` as a session: `.apiKey` is sent only to `https://openrouter.ai`; a relay is the other mode, `.proxied(headers:)`, which sends the relay's own headers (sanitised) and no key from the package, over HTTPS (or plain HTTP to `localhost`, `127.0.0.1` or `::1`). `.none` is a relay with no headers. Anything else throws `OpenRouterEndpointError`, and nothing is sent.
+The client checks where a request goes before it builds or sends anything, with the same rule and the same `AuthMode` as a session: `.apiKey` is sent only to `https://openrouter.ai`; a relay is the other mode, `.proxied(headers:)`, which sends the relay's own headers (sanitised) and no key from the package, over HTTPS (or plain HTTP to `localhost`, `127.0.0.1` or `::1`). A relay that needs no headers of its own is `.proxied(headers: [:])`. Anything else throws `OpenRouterEndpointError`, and nothing is sent.
 
 ```swift
 let relayed = OpenRouterClient(
@@ -392,11 +392,13 @@ do {
 }
 ```
 
-An HTTP error and an `error` object inside a 200 body (top level or on a choice) both throw `OpenRouterAPIError` (`kind`, `statusCode`, `code`, `message`, `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`; `contextWindow` and `contextTokenCount` when a context-length message states them).
+The deadline bounds every attempt too: one still in flight at the deadline is cancelled and the call throws `URLError(.timedOut)` at once, and a reply that arrives after it is refused the same way. A rate limit inside a 200 body waits what the response's `Retry-After` asks, like an HTTP 429.
+
+An HTTP error and an `error` object inside a 200 body (top level or on a choice) both throw `OpenRouterAPIError` (`kind`, `statusCode`, `code`, `message`, `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`; `contextWindow` and `contextTokenCount` when a context-length message states them, plain or grouped: `128000`, `128,000`, `128 000`, `128_000`; any other form is `nil`, never a smaller number).
 
 ### Host-run tools
 
-`functionCalls` holds only the calls that are safe to run: a call with an id and a name, in a choice that did not end by `length`, `content_filter` or an error, whose arguments are a complete JSON object. Anything else with an id is in `unfinishedFunctionCalls`; a call without an id is in neither list and is never given one. `assistantMessage` is the assistant turn to send back: its text, the runnable calls and `reasoning_details` as received.
+`functionCalls` holds only the calls that are safe to run: a call with an id and a name, in a choice that did not end by `length`, `content_filter` or an error, whose arguments are a complete JSON object (an empty `arguments` string is `{}`; arguments sent as an object are their JSON text with every number exactly as received). A call whose `arguments` is absent or `null`, or holds an integer too long to keep exactly (more than 38 digits), is not run. Anything else with an id is in `unfinishedFunctionCalls`; a call without an id is in neither list and is never given one. `assistantMessage` is the assistant turn to send back: its text, the runnable calls and `reasoning_details` as received.
 
 ```swift
 let lookup = OpenRouterFunctionTool(
@@ -477,7 +479,7 @@ do {
 
 ### Behind a relay
 
-`sendWithHTTPDetails` returns the response with the HTTP status and response headers, so a host reads its relay's own headers (`reply.header("X-Relay-Quota")`); printing the reply shows the status and header names, never header values. `listModels()` returns `OpenRouterModelDescriptor`s (context length, `maxCompletionTokens`, pricing, supported parameters, modalities, and the entry's `raw` JSON) through the client's transport, and `OpenRouterModelCatalog(auth:baseURL:transport:)` takes your own transport too. Request bodies are encoded with sorted keys: equal requests are equal bytes (`OpenRouterChatRequest.encodedBody()`).
+`sendWithHTTPDetails` returns the response with the HTTP status and response headers, so a host reads its relay's own headers (`reply.header("X-Relay-Quota")`); printing the reply shows the status and header names, never header values. `listModels()` returns `OpenRouterModelDescriptor`s (context length, `maxCompletionTokens`, pricing, supported parameters, modalities, and the entry's `raw` JSON) through the client's transport; a row without an id is skipped and a field of an unexpected type is `nil` for its row, so one bad entry never costs the whole list. `OpenRouterModelCatalog(auth:baseURL:transport:)` takes your own transport too. Request bodies are encoded with sorted keys: equal requests are equal bytes (`OpenRouterChatRequest.encodedBody()`), and `OpenRouterChatRequest(encodedBody:)` reads such a body back with its schemas' property order, so it encodes to the same bytes again.
 
 ## Testing your app without a network
 

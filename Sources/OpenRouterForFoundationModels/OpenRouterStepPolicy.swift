@@ -287,7 +287,7 @@ extension OpenRouterStepDecision.ToolChoice {
     case .required:
       return .required
     case .none:
-      return OpenRouterAPI.ToolChoice.none
+      return OpenRouterAPI.ToolChoice.disabled
     case .function(let name):
       return tools.contains { $0.function.name == name } ? .function(name: name) : nil
     }

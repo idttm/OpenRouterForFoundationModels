@@ -260,15 +260,21 @@ public struct OpenRouterWebSearchTool: Sendable, Hashable, Codable {
 
 /// The request's `tool_choice`.
 public enum OpenRouterToolChoice: Sendable, Hashable, Codable {
-  case none
+  /// `"none"`: the tools are described but the model may not call one (a
+  /// hosted tool such as web search does not run). Named `disabled`, not
+  /// `none`, so that `toolChoice: .disabled` can never be read as
+  /// `Optional.none` (which sends no `tool_choice` at all).
+  case disabled
+  /// `"auto"`: the model decides.
   case auto
+  /// `"required"`: the model must call a tool.
   case required
   case function(name: String)
 
   public init(from decoder: Decoder) throws {
     if let s = try? decoder.singleValueContainer().decode(String.self) {
       switch s {
-      case "none": self = .none
+      case "none": self = .disabled
       case "auto": self = .auto
       case "required": self = .required
       default:
@@ -291,7 +297,7 @@ public enum OpenRouterToolChoice: Sendable, Hashable, Codable {
 
   public func encode(to encoder: Encoder) throws {
     switch self {
-    case .none:
+    case .disabled:
       var c = encoder.singleValueContainer()
       try c.encode("none")
     case .auto:

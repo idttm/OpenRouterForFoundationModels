@@ -224,8 +224,7 @@ Encoded images are cached (32 entries / 24 MB, least recently used out) by a SHA
 ```swift
 public enum AuthMode: Hashable, Sendable {
   case apiKey(String)
-  case proxied(headers: [String: String])
-  public static var none: AuthMode { get }   // .proxied(headers: [:])
+  case proxied(headers: [String: String])   // a relay with no headers: .proxied(headers: [:])
 }
 ```
 
@@ -312,6 +311,8 @@ OpenRouterModel.Capabilities(
 
 `ExpressibleByStringLiteral` → `OpenRouterModel(id:)`.
 
+`init(id:…:isCatalogBacked:)` (the 0.3 initializer, `maxCompletionTokens` `nil`) and `init(id:…:isCatalogBacked:maxCompletionTokens:)` (that parameter required) are separate overloads, so the 0.3 initializer still exists as a declaration.
+
 `capabilities` defaults to `nil` in `init(id:…)`: an id-only model gets `.permissiveUnknown`. Capabilities passed explicitly and catalog-derived capabilities are authoritative for the strict gates.
 
 ### `OpenRouterModelCatalog` (actor)
@@ -320,7 +321,8 @@ OpenRouterModel.Capabilities(
 | --- | --- |
 | `defaultBaseURL` | `https://openrouter.ai/api/v1` |
 | `defaultCacheTTL` | `3600` seconds |
-| `init(auth:baseURL:cacheTTL:appAttribution:transport:)` | Throws if endpoint policy fails; `transport` (default `nil` = `URLSession`) lets a relay host use its own networking |
+| `init(auth:baseURL:cacheTTL:appAttribution:)` | Over `URLSession` (the 0.3 initializer). Throws if endpoint policy fails |
+| `init(auth:baseURL:cacheTTL:appAttribution:transport:)` | The same over your own transport (required), so a relay host uses its own networking |
 | `refresh(force:)` | Fetch or return cache; single-flight |
 | `models()` | Cached list |
 | `freeModels()` | `matching: .free` |
@@ -482,16 +484,16 @@ One Chat Completions request in, one decoded response out, with no Foundation Mo
 | `sendWithHTTPDetails(_:headers:deadline:)` | The same → `OpenRouterHTTPReply<OpenRouterChatResponse>` (body, `statusCode`, `headers`, `header(_:)`) |
 | `urlRequest(for:streaming:headers:)` | The exact `URLRequest` `send` sends (URL, headers, body bytes) |
 | `decodeResponse(_:from:)`, `decodeResponse(_:statusCode:headers:)` (static) | Decode a reply the host fetched itself, exactly as `send` does, errors included |
-| `listModels(headers:)` | `GET {baseURL}/models` → `[OpenRouterModelDescriptor]`, through the client's transport; never retried |
+| `listModels(headers:)` | `GET {baseURL}/models` → `[OpenRouterModelDescriptor]`, through the client's transport; never retried. Read row by row: a row without an id is skipped, a field of an unexpected type is `nil` for its row |
 | `attempts(of:)`, `attemptsUserInfoKey` (static) | HTTP attempts of a retried call, from `OpenRouterAPIError.attempts` or a `URLError`'s `userInfo` |
 
-Every path checks `Configuration.validate()` first and throws `OpenRouterEndpointError` before anything is built or sent. Per-request `headers` are sanitised like proxy headers and cannot replace `Authorization`, `Content-Type` or `User-Agent`. `deadline` bounds the whole call (attempts and waits); each attempt's `timeoutInterval` is cut to the time left.
+Every path checks `Configuration.validate()` first and throws `OpenRouterEndpointError` before anything is built or sent. Per-request `headers` are sanitised like proxy headers and cannot replace `Authorization`, `Content-Type` or `User-Agent`. `deadline` bounds the whole call (attempts and waits); each attempt's `timeoutInterval` is cut to the time left, an attempt still in flight at the deadline is cancelled and the call throws `URLError(.timedOut)` at once, and a reply that arrives after it is refused the same way. An `error` object in a 200 body reads the response's `Retry-After` / `X-RateLimit-Reset` like an HTTP error.
 
 ### `OpenRouterClient.Configuration`
 
 | Member | Default | Description |
 | --- | --- | --- |
-| `auth` (`Auth` = `AuthMode`) | | `.apiKey` (OpenRouter's host over HTTPS only; an empty key sends no `Authorization`), `.proxied(headers:)` / `.none` (a relay: HTTPS or loopback HTTP, no key) |
+| `auth` (`Auth` = `AuthMode`) | | `.apiKey` (OpenRouter's host over HTTPS only; an empty key sends no `Authorization`), `.proxied(headers:)` (a relay: HTTPS or loopback HTTP, no key; `[:]` for none) |
 | `baseURL` | `defaultBaseURL` = `https://openrouter.ai/api/v1` | API root |
 | `appAttribution` | `nil` | `HTTP-Referer` / `X-OpenRouter-Title` |
 | `retryPolicy` | `.disabled` | `OpenRouterRetryPolicy` for `send` / `sendWithHTTPDetails` |
@@ -501,7 +503,7 @@ Every path checks `Configuration.validate()` first and throws `OpenRouterEndpoin
 
 ### `OpenRouterChatRequest`
 
-`Codable`, `Hashable`. Fields: `model`, `messages`, `stream` (set by the client), `temperature`, `topP`, `topK`, `maxTokens` / `maxCompletionTokens` (send one), `maxToolCalls`, `stop`, `seed`, `tools`, `toolChoice` (`OpenRouterToolChoice`: `.auto`, `.none`, `.required`, `.function(name:)`), `parallelToolCalls`, `responseFormat` (`OpenRouterResponseFormat`: `.jsonObject`, `.jsonSchema(name:strict:schema:)`), `models`, `route`, `provider` (`ProviderPreferences`), `plugins`, `reasoning` (`OpenRouterReasoningConfig`: `effort`, `maxTokens`, `exclude`, `enabled`), `user`, `sessionID`. `encodedBody()` returns the bytes the client sends: sorted keys, every unset field omitted, schemas in their `x-order` property order. Encode → decode → encode gives equal bytes; an entry a typed case cannot reproduce decodes raw.
+`Codable`, `Hashable`. Fields: `model`, `messages`, `stream` (set by the client), `temperature`, `topP`, `topK`, `maxTokens` / `maxCompletionTokens` (send one), `maxToolCalls`, `stop`, `seed`, `tools`, `toolChoice` (`OpenRouterToolChoice`: `.auto`, `.disabled` (`"none"`), `.required`, `.function(name:)`), `parallelToolCalls`, `responseFormat` (`OpenRouterResponseFormat`: `.jsonObject`, `.jsonSchema(name:strict:schema:)`), `models`, `route`, `provider` (`ProviderPreferences`), `plugins`, `reasoning` (`OpenRouterReasoningConfig`: `effort` (`.max` … `.minimal`, `.disabled` for `"none"`), `maxTokens`, `exclude`, `enabled`), `user`, `sessionID`. `encodedBody()` returns the bytes the client sends: sorted keys, every unset field omitted, schemas in their `x-order` property order. `init(encodedBody:)` decodes a body losslessly: encode → decode → encode gives equal bytes, schema property order included (a plain `JSONDecoder` keeps every value but writes schemas sorted, since Foundation hands objects over unordered); an entry a typed case cannot reproduce decodes raw.
 
 | Type | Cases / members |
 | --- | --- |
@@ -522,8 +524,8 @@ Every path checks `Configuration.validate()` first and throws `OpenRouterEndpoin
 | --- | --- |
 | `text`, `refusal` | The message text (string content, or joined text parts) and `refusal` |
 | `finishReason` (`OpenRouterFinishReason`: `.stop`, `.length`, `.toolCalls`, `.contentFilter`, `.error`, `.other`), `rawFinishReason`, `nativeFinishReason` | Why it ended |
-| `functionCalls` | `[OpenRouterFunctionCall]` safe to run: id and name present, choice not ended by `length` / `content_filter` / error, arguments a complete JSON object (`""` → `{}`, an object → its sorted JSON text) |
-| `unfinishedFunctionCalls` | Calls with an id that must not run; a call without an id is in neither list |
+| `functionCalls` | `[OpenRouterFunctionCall]` safe to run: id and name present, choice not ended by `length` / `content_filter` / error, arguments a complete JSON object (`""` → `{}`, an object → its sorted JSON text with every number exact) |
+| `unfinishedFunctionCalls` | Calls with an id that must not run (cut off, `arguments` absent or `null` (their `arguments` is `""`), not a complete object, or an integer of more than 38 digits); a call without an id is in neither list |
 | `assistantMessage` | The assistant turn to replay: text, the runnable calls, `reasoning_details` as received |
 | `citations` | `[OpenRouterCitation]`: `url_citation` annotations, one per URL in the order received |
 | `reasoningDetails` | `reasoning_details` as received |
@@ -539,7 +541,7 @@ Every path checks `Configuration.validate()` first and throws `OpenRouterEndpoin
 
 ### `OpenRouterAPIError`
 
-`Error`, `Codable`. `kind` (`invalidRequest`, `authentication`, `permission`, `notFound`, `rateLimit`, `insufficientCredits`, `paymentRequired`, `contextLength`, `timeout`, `contentFilter`, `api`, `other`), `message`, `statusCode` (`nil` for an error in a 200 body), `code` (text, never taken for a status), `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`, `contextWindow` / `contextTokenCount` (parsed from a context-length message; `nil` rather than a wrong number). Thrown for an HTTP error and for an `error` object at the top level or on a choice of a 200 body.
+`Error`, `Codable`. `kind` (`invalidRequest`, `authentication`, `permission`, `notFound`, `rateLimit`, `insufficientCredits`, `paymentRequired`, `contextLength`, `timeout`, `contentFilter`, `api`, `other`), `message`, `statusCode` (`nil` for an error in a 200 body), `code` (text, never taken for a status), `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`, `contextWindow` / `contextTokenCount` (parsed from a context-length message, plain or grouped: `128000`, `128,000`, `128 000`, `128_000`; `nil` rather than a wrong number). Thrown for an HTTP error and for an `error` object at the top level or on a choice of a 200 body.
 
 ### `OpenRouterEndpointError`
 
@@ -547,7 +549,7 @@ A refused configuration (key to a non-OpenRouter host or over HTTP, relay over n
 
 ### `OpenRouterModelDescriptor`
 
-`id`, `name`, `created`, `description`, `contextLength`, `architecture` (`inputModalities`, `outputModalities`, …), `pricing` (`prompt`, `completion`, … as OpenRouter's strings), `topProvider` (`maxCompletionTokens`, …), `supportedParameters`, `reasoning`, `raw` (the entry as received); shortcuts `maxCompletionTokens`, `inputModalities`, `outputModalities`.
+`id`, `name`, `created`, `description`, `contextLength`, `architecture` (`inputModalities`, `outputModalities`, …), `pricing` (`prompt`, `completion`, … as OpenRouter's strings), `topProvider` (`maxCompletionTokens`, …), `supportedParameters`, `reasoning`, `raw` (the entry as received; a field of an unexpected type is `nil` and stays in `raw`); shortcuts `maxCompletionTokens`, `inputModalities`, `outputModalities`.
 
 ---
 

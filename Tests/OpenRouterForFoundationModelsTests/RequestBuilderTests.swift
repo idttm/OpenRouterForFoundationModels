@@ -468,7 +468,7 @@ import Testing
     )
     let built = try RequestBuilder.build(from: req, model: toolModel, strictCapabilities: true)
     #expect(built.request.tools?.count == 1)
-    #expect(built.request.toolChoice == ToolChoice.none)
+    #expect(built.request.toolChoice == ToolChoice.disabled)
   }
 
   @Test func toolChoiceNilWhenModeAllowed() throws {

@@ -107,10 +107,10 @@ actor SleepLog {
     #expect(!validate(.apiKey("k"), "https://user:pw@openrouter.ai/api/v1"))
     #expect(!validate(.apiKey("k"), "https://openrouter.ai.example/api/v1"))
     #expect(validate(.proxied(headers: [:]), "https://relay.example/v1"))
-    #expect(validate(.none, "http://127.0.0.1:8080/v1"))
-    #expect(validate(.none, "http://localhost/v1"))
-    #expect(!validate(.none, "http://relay.example/v1"))
-    #expect(!validate(.none, "ftp://relay.example/v1"))
+    #expect(validate(.proxied(headers: [:]), "http://127.0.0.1:8080/v1"))
+    #expect(validate(.proxied(headers: [:]), "http://localhost/v1"))
+    #expect(!validate(.proxied(headers: [:]), "http://relay.example/v1"))
+    #expect(!validate(.proxied(headers: [:]), "ftp://relay.example/v1"))
   }
 
   @Test("The relay mode sends the host's headers, sanitised, and no Authorization of the package's")

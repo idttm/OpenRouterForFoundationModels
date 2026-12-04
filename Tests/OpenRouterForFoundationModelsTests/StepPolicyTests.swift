@@ -184,11 +184,11 @@ import Testing
   @Test func toolChoiceOverridesGenerationOptions() throws {
     let cases: [(GenerationOptions.ToolCallingMode, OpenRouterStepDecision.ToolChoice, ToolChoice?)] = [
       (.required, .fromGenerationOptions, .required),
-      (.disallowed, .fromGenerationOptions, Optional(ToolChoice.none)),
+      (.disallowed, .fromGenerationOptions, Optional(ToolChoice.disabled)),
       (.allowed, .fromGenerationOptions, nil),
       (.disallowed, .required, .required),
       (.disallowed, .auto, .auto),
-      (.required, OpenRouterStepDecision.ToolChoice.none, Optional(ToolChoice.none)),
+      (.required, OpenRouterStepDecision.ToolChoice.none, Optional(ToolChoice.disabled)),
       (.allowed, .function("beta"), .function(name: "beta")),
     ]
     for (mode, choice, expected) in cases {

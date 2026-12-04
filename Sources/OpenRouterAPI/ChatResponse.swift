@@ -98,7 +98,12 @@ public struct OpenRouterChatResponse: Sendable, Hashable, Decodable {
 
     /// The function calls that are safe to run, in order: a call with an id
     /// and a name, in a choice that did not end early (``endedEarly``), whose
-    /// arguments are a complete JSON object (an empty string reads as `{}`).
+    /// arguments are a complete JSON object (an `arguments` string that is
+    /// empty or only spaces reads as `{}`; a call whose `arguments` is absent
+    /// or `null` is unfinished, never run with defaults the model did not
+    /// send). Arguments the provider sent as an object are its JSON text with
+    /// every number exactly as received; one that cannot be written exactly
+    /// (an integer of more than 38 digits) makes the call unfinished.
     /// Run them, then send ``assistantMessage`` and each call's
     /// ``OpenRouterFunctionCall/output(_:)`` in the next request.
     ///
@@ -109,8 +114,9 @@ public struct OpenRouterChatResponse: Sendable, Hashable, Decodable {
       OpenRouterFunctionCall.split(self).runnable
     }
 
-    /// The calls that must not be run: cut off (``endedEarly``) or with
-    /// arguments that are not a complete JSON object. For logging or counting.
+    /// The calls that must not be run: cut off (``endedEarly``), without
+    /// arguments, or with arguments that are not a complete JSON object (or
+    /// not exact). For logging or counting.
     public var unfinishedFunctionCalls: [OpenRouterFunctionCall] {
       OpenRouterFunctionCall.split(self).unfinished
     }
@@ -320,7 +326,13 @@ public struct OpenRouterResponseMessage: Sendable, Hashable, Decodable {
       reasoningDetails = details
     }
     if case .array(let calls)? = try? c.decodeIfPresent(JSONValue.self, forKey: .toolCalls) {
-      toolCalls = calls.compactMap(OpenRouterResponseToolCall.init(json:))
+      // The same entries again, for object-valued arguments with their numbers
+      // exact (`JSONValue` reads every number as a `Double`).
+      let exact = (try? c.decodeIfPresent([ExactToolCallArguments].self, forKey: .toolCalls)) ?? nil
+      toolCalls = calls.indices.compactMap { index in
+        let entry = exact.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+        return OpenRouterResponseToolCall(json: calls[index], exact: entry)
+      }
     }
     if case .array(let entries)? = try? c.decodeIfPresent(JSONValue.self, forKey: .annotations) {
       annotations = entries.compactMap(OpenRouterAnnotation.init(json:))
@@ -338,8 +350,13 @@ public struct OpenRouterResponseToolCall: Sendable, Hashable {
   /// `function.name`.
   public var name: String?
   /// `function.arguments` as JSON text: a string as sent, an object as its
-  /// JSON text with sorted keys; `nil` when absent or `null`.
+  /// JSON text with sorted keys and every number exactly as received; `nil`
+  /// when absent or `null`.
   public var arguments: String?
+  /// `false` when object-valued arguments hold a number this package cannot
+  /// write exactly: ``arguments`` is then only an approximation, and the
+  /// call is never runnable.
+  var argumentsAreExact = true
 
   public init(
     index: Int? = nil, id: String?, type: String? = "function", name: String?, arguments: String?
@@ -351,7 +368,7 @@ public struct OpenRouterResponseToolCall: Sendable, Hashable {
     self.arguments = arguments
   }
 
-  init?(json: JSONValue) {
+  init?(json: JSONValue, exact: ExactToolCallArguments? = nil) {
     guard case .object(let fields) = json else { return nil }
     if case .number(let number)? = fields["index"] { index = Int(exactly: number) }
     id = json.objectString("id")
@@ -359,9 +376,17 @@ public struct OpenRouterResponseToolCall: Sendable, Hashable {
     let function = json.objectValue("function")
     name = function?.objectString("name")
     switch function?.objectValue("arguments") {
-    case .string(let text)?: arguments = text
-    case let value? where value != .null: arguments = value.sortedJSONText
-    default: arguments = nil
+    case .string(let text)?:
+      arguments = text
+    case let value? where value != .null:
+      if let text = exact?.exactText {
+        arguments = text
+      } else {
+        arguments = value.sortedJSONText
+        argumentsAreExact = false
+      }
+    default:
+      arguments = nil
     }
   }
 }
@@ -374,7 +399,8 @@ public struct OpenRouterFunctionCall: Sendable, Hashable {
   public var name: String
   /// The arguments as JSON text. For a runnable call: a complete JSON object
   /// (`{}` for an empty string; an object the provider sent as an object is
-  /// its JSON text with sorted keys).
+  /// its JSON text with sorted keys, every number exactly as received). An
+  /// unfinished call without arguments has `""`.
   public var arguments: String
 
   public init(id: String, name: String, arguments: String) {
@@ -383,7 +409,9 @@ public struct OpenRouterFunctionCall: Sendable, Hashable {
     self.arguments = arguments
   }
 
-  /// The arguments parsed; `nil` when they are not JSON.
+  /// The arguments parsed; `nil` when they are not JSON. ``JSONValue`` holds
+  /// numbers as `Double`: an integer beyond 2^53 is exact only in
+  /// ``arguments``.
   public var argumentsJSON: JSONValue? { JSONValue.parsed(arguments) }
 
   /// The call as the `tool_calls` entry of an assistant message.
@@ -406,9 +434,14 @@ public struct OpenRouterFunctionCall: Sendable, Hashable {
       guard call.type == nil || call.type == "function",
         let id = call.id, !id.isEmpty, let name = call.name, !name.isEmpty
       else { continue }
-      let raw = call.arguments ?? ""
+      // No `arguments` at all (absent or null) is an unfinished call: only a
+      // present, empty string means "no arguments".
+      guard let raw = call.arguments else {
+        unfinished.append(OpenRouterFunctionCall(id: id, name: name, arguments: ""))
+        continue
+      }
       let isEmpty = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      let complete = isEmpty || Self.isJSONObject(raw)
+      let complete = call.argumentsAreExact && (isEmpty || Self.isJSONObject(raw))
       let found = OpenRouterFunctionCall(id: id, name: name, arguments: isEmpty ? "{}" : raw)
       if complete && !early {
         runnable.append(found)

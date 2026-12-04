@@ -42,6 +42,11 @@ public struct OpenRouterClient: Sendable {
 
   /// `GET {baseURL}/models`: OpenRouter's model list. Never retried.
   ///
+  /// Each entry is read on its own: one without an `id` (or that is not an
+  /// object) is skipped and the others are returned in order; a field of an
+  /// unexpected type reads as `nil` (``OpenRouterModelDescriptor/raw`` keeps
+  /// it).
+  ///
   /// - Parameter headers: Extra headers; they cannot replace the ones the
   ///   package manages.
   /// - Throws: ``OpenRouterEndpointError`` for a refused configuration
@@ -75,9 +80,12 @@ public struct OpenRouterClient: Sendable {
   ///     characters are removed.
   ///   - deadline: When the whole call must end, retries and waits included:
   ///     no attempt starts and no wait runs past it, and each attempt's
-  ///     `URLRequest.timeoutInterval` is cut to the time left. Past it, the
-  ///     last failure surfaces (a `URLError(.timedOut)` when no attempt could
-  ///     start).
+  ///     `URLRequest.timeoutInterval` is cut to the time left. An attempt
+  ///     still in flight at the deadline is cancelled and the call throws
+  ///     `URLError(.timedOut)` at once (it does not wait for a transport that
+  ///     ignores cancellation); a reply that arrives after the deadline is
+  ///     refused with the same error. A failure that ends an attempt before
+  ///     the deadline surfaces as is when no retry fits in the time left.
   /// - Throws: ``OpenRouterEndpointError`` for a refused configuration
   ///   (nothing sent); ``OpenRouterAPIError`` for an HTTP error or an `error`
   ///   object in a 200 body (top level or on a choice); a transport error as
@@ -121,7 +129,7 @@ public struct OpenRouterClient: Sendable {
       }
       attempts += 1
       do {
-        return try await attempt(attemptRequest)
+        return try await attempt(attemptRequest, deadline: deadline, clock: environment)
       } catch {
         let now = environment.now()
         guard
@@ -141,6 +149,21 @@ public struct OpenRouterClient: Sendable {
         waited += wait
       }
     }
+  }
+
+  /// One attempt bounded by `deadline` (see ``send(_:headers:deadline:)``).
+  private func attempt(
+    _ request: URLRequest,
+    deadline: Date?,
+    clock: RetryEnvironment
+  ) async throws -> OpenRouterHTTPReply<OpenRouterChatResponse> {
+    guard let deadline else { return try await attempt(request) }
+    let left = deadline.timeIntervalSince(clock.now())
+    guard left > 0 else { throw URLError(.timedOut) }
+    let reply = try await DeadlineRace.run(seconds: left) { try await self.attempt(request) }
+    // A reply that arrived late is refused like one still in flight.
+    guard clock.now() < deadline else { throw URLError(.timedOut) }
+    return reply
   }
 
   private func attempt(
@@ -298,7 +321,12 @@ public struct OpenRouterClient: Sendable {
   private static func decode(_ data: Data, response: URLResponse) throws -> OpenRouterChatResponse {
     try check(response, body: data)
     let decoded = try jsonDecoder.decode(OpenRouterChatResponse.self, from: data)
-    if let error = decoded.embeddedError { throw error }
+    if var error = decoded.embeddedError {
+      // A rate limit inside a 200 keeps the wait the response's headers ask
+      // for, read by the same rule as an HTTP error's.
+      if let http = response as? HTTPURLResponse { error.applyRetryHeaders(from: http) }
+      throw error
+    }
     return decoded
   }
 

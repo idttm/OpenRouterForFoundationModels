@@ -33,6 +33,37 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
   /// one answer may have. `nil` when unknown (an id-only model).
   public let maxCompletionTokens: Int?
 
+  /// A model with no known answer limit (``maxCompletionTokens`` is `nil`).
+  public init(
+    id: String,
+    name: String? = nil,
+    contextLength: Int? = nil,
+    pricing: Pricing? = nil,
+    capabilities: Capabilities? = nil,
+    reasoning: ReasoningSupport? = nil,
+    supportedParameters: Set<String> = [],
+    inputModalities: Set<String> = ["text"],
+    description: String? = nil,
+    isFree: Bool? = nil,
+    isCatalogBacked: Bool = false
+  ) {
+    self.init(
+      id: id,
+      name: name,
+      contextLength: contextLength,
+      pricing: pricing,
+      capabilities: capabilities,
+      reasoning: reasoning,
+      supportedParameters: supportedParameters,
+      inputModalities: inputModalities,
+      description: description,
+      isFree: isFree,
+      isCatalogBacked: isCatalogBacked,
+      maxCompletionTokens: nil
+    )
+  }
+
+  /// A model with its answer limit, ``maxCompletionTokens``.
   public init(
     id: String,
     name: String? = nil,
@@ -45,7 +76,7 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
     description: String? = nil,
     isFree: Bool? = nil,
     isCatalogBacked: Bool = false,
-    maxCompletionTokens: Int? = nil
+    maxCompletionTokens: Int?
   ) {
     self.maxCompletionTokens = maxCompletionTokens
     self.id = id

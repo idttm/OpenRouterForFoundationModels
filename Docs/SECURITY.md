@@ -39,7 +39,7 @@ AuthMode.proxied(headers: [
 - Relay attaches the real OpenRouter key server-side.
 - Client headers are **sanitized**; they cannot set `Authorization` or other protected fields.
 - `embedsClientSecret` is `false` for proxied mode.
-- `AuthMode.none` is `.proxied(headers: [:])`: a relay that needs no headers.
+- A relay that needs no headers is `.proxied(headers: [:])`.
 - Descriptions and mirrors print the header **names** only, never their values.
 
 ---

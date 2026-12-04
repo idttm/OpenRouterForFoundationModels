@@ -1,15 +1,55 @@
 import Foundation
 
 /// Response from `GET /api/v1/models`.
+///
+/// Each row is read on its own: a row that is not an object or has no `id`
+/// is skipped and every other row is kept, in order, so one malformed entry
+/// never costs the host the whole list.
 package struct ModelsListResponse: Sendable, Decodable {
   package var data: [OpenRouterModelDescriptor]
+
+  package init(data: [OpenRouterModelDescriptor]) {
+    self.data = data
+  }
+
+  private enum CodingKeys: String, CodingKey { case data }
+
+  package init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    var rows = try c.nestedUnkeyedContainer(forKey: .data)
+    var models: [OpenRouterModelDescriptor] = []
+    while !rows.isAtEnd {
+      if try rows.decodeNil() { continue }
+      if let row = try rows.decode(Row.self).descriptor { models.append(row) }
+    }
+    data = models
+  }
+
+  /// One row; never throws, so the list moves on to the next.
+  private struct Row: Decodable {
+    let descriptor: OpenRouterModelDescriptor?
+    init(from decoder: Decoder) {
+      descriptor = try? OpenRouterModelDescriptor(from: decoder)
+    }
+  }
+}
+
+/// Lenient field reads for the model list: a field of an unexpected type is
+/// `nil`, never a failure of its row (``OpenRouterModelDescriptor/raw`` keeps
+/// it as received).
+extension KeyedDecodingContainer {
+  fileprivate func lenient<T: Decodable>(_ type: T.Type, _ key: Key) -> T? {
+    (try? decodeIfPresent(type, forKey: key)) ?? nil
+  }
 }
 
 /// One entry of OpenRouter's model list (`GET {baseURL}/models`), as
 /// ``OpenRouterClient/listModels(headers:)`` returns it.
 ///
 /// The fields this package reads are typed; ``raw`` is the whole entry as
-/// received, for fields it does not model.
+/// received, for fields it does not model. Decoding needs only a non-empty
+/// `id`: any other field of an unexpected type reads as `nil` (it is still in
+/// ``raw``).
 public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
   public var id: String
   public var name: String?
@@ -68,16 +108,20 @@ public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(String.self, forKey: .id)
-    name = try c.decodeIfPresent(String.self, forKey: .name)
-    created = try c.decodeIfPresent(Int.self, forKey: .created)
-    description = try c.decodeIfPresent(String.self, forKey: .description)
-    contextLength = try c.decodeIfPresent(Int.self, forKey: .contextLength)
-    architecture = try c.decodeIfPresent(Architecture.self, forKey: .architecture)
-    pricing = try c.decodeIfPresent(Pricing.self, forKey: .pricing)
-    topProvider = try c.decodeIfPresent(TopProvider.self, forKey: .topProvider)
-    supportedParameters = try c.decodeIfPresent([String].self, forKey: .supportedParameters)
-    reasoning = try c.decodeIfPresent(ReasoningInfo.self, forKey: .reasoning)
-    raw = try JSONValue(from: decoder)
+    guard !id.isEmpty else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .id, in: c, debugDescription: "A model entry with an empty id.")
+    }
+    name = c.lenient(String.self, .name)
+    created = c.lenient(Int.self, .created)
+    description = c.lenient(String.self, .description)
+    contextLength = c.lenient(Int.self, .contextLength)
+    architecture = c.lenient(Architecture.self, .architecture)
+    pricing = c.lenient(Pricing.self, .pricing)
+    topProvider = c.lenient(TopProvider.self, .topProvider)
+    supportedParameters = c.lenient([String].self, .supportedParameters)
+    reasoning = c.lenient(ReasoningInfo.self, .reasoning)
+    raw = try? JSONValue(from: decoder)
   }
 
   public struct Architecture: Sendable, Hashable, Decodable {
@@ -102,6 +146,14 @@ public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
       case modality, tokenizer
       case inputModalities = "input_modalities"
       case outputModalities = "output_modalities"
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      modality = c.lenient(String.self, .modality)
+      inputModalities = c.lenient([String].self, .inputModalities)
+      outputModalities = c.lenient([String].self, .outputModalities)
+      tokenizer = c.lenient(String.self, .tokenizer)
     }
   }
 
@@ -138,6 +190,17 @@ public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
       case inputCacheRead = "input_cache_read"
       case inputCacheWrite = "input_cache_write"
     }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      prompt = c.lenient(String.self, .prompt)
+      completion = c.lenient(String.self, .completion)
+      request = c.lenient(String.self, .request)
+      image = c.lenient(String.self, .image)
+      webSearch = c.lenient(String.self, .webSearch)
+      inputCacheRead = c.lenient(String.self, .inputCacheRead)
+      inputCacheWrite = c.lenient(String.self, .inputCacheWrite)
+    }
   }
 
   public struct TopProvider: Sendable, Hashable, Decodable {
@@ -159,6 +222,13 @@ public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
       case contextLength = "context_length"
       case maxCompletionTokens = "max_completion_tokens"
       case isModerated = "is_moderated"
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      contextLength = c.lenient(Int.self, .contextLength)
+      maxCompletionTokens = c.lenient(Int.self, .maxCompletionTokens)
+      isModerated = c.lenient(Bool.self, .isModerated)
     }
   }
 
@@ -189,6 +259,15 @@ public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
       case defaultEffort = "default_effort"
       case defaultEnabled = "default_enabled"
       case supportsMaxTokens = "supports_max_tokens"
+    }
+
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      supportedEfforts = c.lenient([String].self, .supportedEfforts)
+      defaultEffort = c.lenient(String.self, .defaultEffort)
+      defaultEnabled = c.lenient(Bool.self, .defaultEnabled)
+      mandatory = c.lenient(Bool.self, .mandatory)
+      supportsMaxTokens = c.lenient(Bool.self, .supportsMaxTokens)
     }
   }
 }

@@ -434,7 +434,7 @@ enum RequestBuilder {
     guard let mode else { return nil }
     switch mode.kind {
     case .required: return .required
-    case .disallowed: return ToolChoice.none
+    case .disallowed: return ToolChoice.disabled
     case .allowed: return nil
     @unknown default: return nil
     }

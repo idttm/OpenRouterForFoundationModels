@@ -9,11 +9,13 @@ import Foundation
 /// returns exactly the bytes ``OpenRouterClient`` sends; a plain
 /// `JSONEncoder` sorts every key instead.
 ///
-/// Decoding is lossless for what this type encodes: encode → decode → encode
-/// gives equal bytes. A message, content part or tool entry the typed cases
-/// cannot reproduce decodes as a raw entry and is sent exactly as received.
-/// (An `x-order` hint is consumed when a schema is written: the decoded
-/// schema has the order of the bytes, not the hint.)
+/// Decoding with ``init(encodedBody:)`` is lossless for what this type
+/// encodes: encode → decode → encode gives equal bytes, a schema's property
+/// order included (it comes back as `x-order` hints). A plain `JSONDecoder`
+/// keeps every value, but Foundation hands objects over unordered, so a
+/// schema decoded that way is written with its properties sorted. A
+/// message, content part or tool entry the typed cases cannot reproduce
+/// decodes as a raw entry and is sent exactly as received.
 ///
 /// ``OpenRouterClient`` sets ``stream`` itself: `false` for
 /// ``OpenRouterClient/send(_:headers:deadline:)``.

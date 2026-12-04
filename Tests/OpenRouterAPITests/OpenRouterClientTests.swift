@@ -74,7 +74,7 @@ import Testing
   @Test func listModelsMergesCallerHeadersForProxiedAuth() async throws {
     let transport = MockTransport(status: 200, body: Data(#"{"data":[]}"#.utf8))
     let client = OpenRouterClient(
-      configuration: .init(auth: .none),
+      configuration: .init(auth: .proxied(headers: [:])),
       transport: transport
     )
     _ = try await client.listModels(headers: ["X-App-Token": "relay-token"])

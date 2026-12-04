@@ -33,7 +33,10 @@ public struct OpenRouterReasoningConfig: Sendable, Hashable, Codable {
     case medium
     case low
     case minimal
-    case none
+    /// `"none"`: no reasoning. Named `disabled`, not `none`, so that
+    /// `effort: .disabled` can never be read as `Optional.none` (which sends
+    /// no `effort` at all).
+    case disabled = "none"
   }
 
   private enum CodingKeys: String, CodingKey {

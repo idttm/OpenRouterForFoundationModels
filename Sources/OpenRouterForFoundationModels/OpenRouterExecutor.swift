@@ -82,7 +82,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       auth = .apiKey(key)
     case .apiKey, .proxied:
       // Empty key or proxied: client omits Authorization; proxy headers applied per-request.
-      auth = .none
+      auth = .proxied(headers: [:])
     }
     let apiConfig = OpenRouterClient.Configuration(
       auth: auth,

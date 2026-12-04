@@ -40,13 +40,30 @@ public actor OpenRouterModelCatalog {
   /// Single-flight refresh so concurrent callers share one network fetch.
   private var inFlightRefresh: Task<[OpenRouterModel], Error>?
 
-  /// A catalog fetching `GET {baseURL}/models`.
+  /// A catalog fetching `GET {baseURL}/models` over `URLSession`.
+  ///
+  /// - Parameter auth: An API key (OpenRouter's host only) or a relay's
+  ///   headers.
+  /// - Throws: `OpenRouterError.invalidEndpoint` when `auth` may not be sent
+  ///   to `baseURL`.
+  public init(
+    auth: AuthMode,
+    baseURL: URL = OpenRouterModelCatalog.defaultBaseURL,
+    cacheTTL: TimeInterval = OpenRouterModelCatalog.defaultCacheTTL,
+    appAttribution: AppAttribution? = nil
+  ) throws {
+    try self.init(
+      auth: auth, baseURL: baseURL, cacheTTL: cacheTTL, appAttribution: appAttribution,
+      optionalTransport: nil)
+  }
+
+  /// A catalog fetching `GET {baseURL}/models` over your own transport.
   ///
   /// - Parameters:
   ///   - auth: An API key (OpenRouter's host only) or a relay's headers.
   ///   - transport: Your own HTTP transport (a relay host's networking stack,
-  ///     a scripted transport in tests); `nil` uses `URLSession`. The
-  ///     endpoint rule and headers are the same either way.
+  ///     a scripted transport in tests). The endpoint rule and headers are
+  ///     the same as over `URLSession`.
   /// - Throws: `OpenRouterError.invalidEndpoint` when `auth` may not be sent
   ///   to `baseURL`.
   public init(
@@ -54,7 +71,19 @@ public actor OpenRouterModelCatalog {
     baseURL: URL = OpenRouterModelCatalog.defaultBaseURL,
     cacheTTL: TimeInterval = OpenRouterModelCatalog.defaultCacheTTL,
     appAttribution: AppAttribution? = nil,
-    transport: (any OpenRouterHTTPTransport)? = nil
+    transport: any OpenRouterHTTPTransport
+  ) throws {
+    try self.init(
+      auth: auth, baseURL: baseURL, cacheTTL: cacheTTL, appAttribution: appAttribution,
+      optionalTransport: transport)
+  }
+
+  private init(
+    auth: AuthMode,
+    baseURL: URL,
+    cacheTTL: TimeInterval,
+    appAttribution: AppAttribution?,
+    optionalTransport transport: (any OpenRouterHTTPTransport)?
   ) throws {
     try EndpointPolicy.validateBaseURL(baseURL, for: auth)
     let apiAuth: AuthMode
@@ -64,10 +93,10 @@ public actor OpenRouterModelCatalog {
       apiAuth = .apiKey(key)
       headers = [:]
     case .proxied(let proxyHeaders):
-      apiAuth = .none
+      apiAuth = .proxied(headers: [:])
       headers = EndpointPolicy.sanitizeProxyHeaders(proxyHeaders)
     case .apiKey:
-      apiAuth = .none
+      apiAuth = .proxied(headers: [:])
       headers = [:]
     }
     let configuration = OpenRouterClient.Configuration(

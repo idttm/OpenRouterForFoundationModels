@@ -52,7 +52,7 @@ import Testing
     )
     // Injection init (no network)
     let client = OpenRouterClient(
-      configuration: .init(auth: .none, baseURL: URL(string: "https://openrouter.ai/api/v1")!)
+      configuration: .init(auth: .proxied(headers: [:]), baseURL: URL(string: "https://openrouter.ai/api/v1")!)
     )
     // Use package seed via catalog package init
     let catalog = OpenRouterModelCatalog(client: client)

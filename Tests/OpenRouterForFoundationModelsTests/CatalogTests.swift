@@ -61,7 +61,7 @@ import Testing
     let body = Data(#"{"data":[]}"#.utf8)
     let transport = CatalogHeaderTransport(status: 200, body: body)
     let client = OpenRouterClient(
-      configuration: .init(auth: .none, baseURL: URL(string: "https://proxy.example/v1")!),
+      configuration: .init(auth: .proxied(headers: [:]), baseURL: URL(string: "https://proxy.example/v1")!),
       transport: transport
     )
     let catalog = OpenRouterModelCatalog(

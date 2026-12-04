@@ -238,36 +238,49 @@ extension OpenRouterAPIError {
   /// The model's context window in tokens, read from a context-length
   /// error's message ("maximum context length is 128000 tokens"); `nil` when
   /// the message does not say it. Parsed from text, so a reworded message
-  /// gives `nil`, never a wrong number.
+  /// gives `nil`, never a wrong number: a whole number, plain (`128000`) or
+  /// grouped in threes by one separator (`128,000`, `128 000`, `128_000`);
+  /// any other form (`128.000`, `1,28,000`) is `nil`, never a part of it.
   public var contextWindow: Int? {
-    Self.firstInteger(
+    let number = Self.wholeNumber
+    return Self.firstInteger(
       in: message,
       patterns: [
-        #"maximum context length is (\d+)"#,
-        #"context length of (\d+)"#,
-        #"context window of (\d+)"#,
-        #"context window is (\d+)"#,
+        #"maximum context length is "# + number,
+        #"context length of "# + number,
+        #"context window of "# + number,
+        #"context window is "# + number,
       ]
     )
   }
 
   /// The tokens the request needed, read from a context-length error's
-  /// message ("you requested about 130000 tokens"); `nil` when the message
+  /// message ("you requested about 130,000 tokens"), read like
+  /// ``contextWindow``; `nil` when the message
   /// does not say it, or when the error is not about the context length
   /// (``kind`` is not ``Kind/contextLength`` and the message states no
   /// context window).
   public var contextTokenCount: Int? {
     guard kind == .contextLength || contextWindow != nil else { return nil }
+    let number = Self.wholeNumber
     return Self.firstInteger(
       in: message,
       patterns: [
-        #"requested (?:about )?(\d+) tokens"#,
-        #"resulted in (\d+) tokens"#,
-        #"(\d+) tokens in the messages"#,
-        #"input of (\d+) tokens"#,
+        #"requested (?:about )?"# + number + #" tokens"#,
+        #"resulted in "# + number + #" tokens"#,
+        number + #" tokens in the messages"#,
+        #"input of "# + number + #" tokens"#,
       ]
     )
   }
+
+  /// A whole number as group 1: plain digits, or groups of three after one
+  /// to three digits joined by one separator used throughout (a comma, a
+  /// space, a no-break space, a narrow no-break space or an underscore). A
+  /// digit, or a separator followed by a digit, on either side means a form
+  /// this parser does not know: no match, rather than a part of the number.
+  private static let wholeNumber =
+    #"(?<!\d)(?<!\d[.,_ \u00A0\u202F])((?:\d{1,3}([,_ \u00A0\u202F])\d{3}(?:\2\d{3})*)|\d+)(?![\d])(?![.,_ \u00A0\u202F]\d)"#
 
   private static func firstInteger(in text: String, patterns: [String]) -> Int? {
     let range = NSRange(text.startIndex..<text.endIndex, in: text)
@@ -277,7 +290,7 @@ extension OpenRouterAPIError {
         let match = expression.firstMatch(in: text, range: range),
         match.numberOfRanges > 1,
         let group = Range(match.range(at: 1), in: text),
-        let value = Int(text[group])
+        let value = Int(text[group].filter(\.isNumber))
       else { continue }
       return value
     }
