@@ -1,8 +1,14 @@
 import Foundation
 
-/// Error envelope returned by OpenRouter (HTTP body or stream error).
-package struct APIError: Error, Sendable, Hashable, Codable {
-  package enum Kind: String, Sendable, Hashable, Codable {
+/// An OpenRouter failure as ``OpenRouterClient`` reports it: an HTTP error
+/// (its body's `error` envelope and `Retry-After` / `X-RateLimit-Reset`
+/// headers), or an `error` object inside a 200 body (top level or on a
+/// choice) or a stream.
+///
+/// ``OpenRouterClient/decodeResponse(_:statusCode:headers:)`` throws the same
+/// value for a reply the host fetched itself.
+public struct OpenRouterAPIError: Error, Sendable, Hashable, Codable {
+  public enum Kind: String, Sendable, Hashable, Codable {
     case invalidRequest = "invalid_request_error"
     case authentication = "authentication_error"
     case permission = "permission_error"
@@ -19,21 +25,28 @@ package struct APIError: Error, Sendable, Hashable, Codable {
     case other
   }
 
-  package var kind: Kind
-  package var message: String
-  package var statusCode: Int?
+  public var kind: Kind
+  public var message: String
+  /// The HTTP status; `nil` for an error inside a 200 body or a stream.
+  public var statusCode: Int?
   /// Provider/OpenRouter error code. This is deliberately separate from
-  /// `statusCode`: a stream error may carry a numeric code without having an
-  /// HTTP status at all.
-  package var code: String?
-  package var metadata: [String: String]?
+  /// `statusCode`: an error in a 200 body may carry a numeric code without
+  /// having an HTTP status at all.
+  public var code: String?
+  /// The error's `metadata` as text values (nested values as JSON text):
+  /// `provider_name`, the provider's `raw` error, moderation reasons.
+  public var metadata: [String: String]?
   /// When the server says the request may be retried (`Retry-After` or
   /// `X-RateLimit-Reset`), resolved to an absolute date at receipt.
-  package var resetDate: Date?
+  public var resetDate: Date?
   /// The `Retry-After` header as sent, in seconds, when it was a number.
-  package var retryAfterSeconds: Double?
+  public var retryAfterSeconds: Double?
+  /// HTTP attempts ``OpenRouterClient`` made before this error surfaced, when
+  /// its ``OpenRouterClient/Configuration/retryPolicy`` allows retries;
+  /// `nil` otherwise.
+  public var attempts: Int?
 
-  package init(
+  public init(
     kind: Kind,
     message: String,
     statusCode: Int? = nil,
@@ -171,7 +184,7 @@ package struct APIError: Error, Sendable, Hashable, Codable {
 
 // MARK: - Retry-After
 
-extension APIError {
+extension OpenRouterAPIError {
   /// Reads `Retry-After` (seconds or an HTTP date), else `X-RateLimit-Reset`
   /// (epoch seconds or milliseconds), relative to `now`.
   package mutating func applyRetryHeaders(from response: HTTPURLResponse, now: Date = Date()) {
@@ -207,11 +220,68 @@ extension APIError {
   }
 }
 
-extension APIError: LocalizedError {
-  package var errorDescription: String? {
+extension OpenRouterAPIError: LocalizedError {
+  public var errorDescription: String? {
     var parts = [message]
     if let statusCode { parts.append("(HTTP \(statusCode))") }
     return parts.joined(separator: " ")
+  }
+}
+
+// MARK: - Details
+
+extension OpenRouterAPIError {
+  /// `metadata.provider_name`: the provider that failed, when OpenRouter
+  /// names one.
+  public var providerName: String? { metadata?["provider_name"] }
+
+  /// The model's context window in tokens, read from a context-length
+  /// error's message ("maximum context length is 128000 tokens"); `nil` when
+  /// the message does not say it. Parsed from text, so a reworded message
+  /// gives `nil`, never a wrong number.
+  public var contextWindow: Int? {
+    Self.firstInteger(
+      in: message,
+      patterns: [
+        #"maximum context length is (\d+)"#,
+        #"context length of (\d+)"#,
+        #"context window of (\d+)"#,
+        #"context window is (\d+)"#,
+      ]
+    )
+  }
+
+  /// The tokens the request needed, read from a context-length error's
+  /// message ("you requested about 130000 tokens"); `nil` when the message
+  /// does not say it, or when the error is not about the context length
+  /// (``kind`` is not ``Kind/contextLength`` and the message states no
+  /// context window).
+  public var contextTokenCount: Int? {
+    guard kind == .contextLength || contextWindow != nil else { return nil }
+    return Self.firstInteger(
+      in: message,
+      patterns: [
+        #"requested (?:about )?(\d+) tokens"#,
+        #"resulted in (\d+) tokens"#,
+        #"(\d+) tokens in the messages"#,
+        #"input of (\d+) tokens"#,
+      ]
+    )
+  }
+
+  private static func firstInteger(in text: String, patterns: [String]) -> Int? {
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    for pattern in patterns {
+      guard
+        let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+        let match = expression.firstMatch(in: text, range: range),
+        match.numberOfRanges > 1,
+        let group = Range(match.range(at: 1), in: text),
+        let value = Int(text[group])
+      else { continue }
+      return value
+    }
+    return nil
   }
 }
 

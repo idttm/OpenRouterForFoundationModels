@@ -259,21 +259,3 @@ package struct StreamChunk: Sendable, Decodable {
     }
   }
 }
-
-/// Non-streaming chat completion response (same shape, `message` instead of `delta`).
-package struct ChatCompletionResponse: Sendable, Decodable {
-  package var id: String?
-  package var model: String?
-  package var choices: [Choice]
-  package var usage: StreamChunk.Usage?
-
-  package struct Choice: Sendable, Decodable {
-    package var index: Int?
-    package var message: Message?
-    package var finishReason: String?
-    private enum CodingKeys: String, CodingKey {
-      case index, message
-      case finishReason = "finish_reason"
-    }
-  }
-}

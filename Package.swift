@@ -12,7 +12,12 @@ let package = Package(
     .library(
       name: "OpenRouterForFoundationModels",
       targets: ["OpenRouterForFoundationModels"]
-    )
+    ),
+    // The low-level Chat Completions client alone, without Foundation Models.
+    .library(
+      name: "OpenRouterAPI",
+      targets: ["OpenRouterAPI"]
+    ),
   ],
   targets: [
     // Low-level OpenRouter Chat Completions client. No FoundationModels dependency.

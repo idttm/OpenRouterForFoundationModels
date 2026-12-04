@@ -57,7 +57,7 @@ enum RequestBuilder {
       messages: messages,
       stream: true,
       maxTokens: request.generationOptions.maximumResponseTokens,
-      tools: tools.isEmpty ? nil : tools,
+      tools: tools.isEmpty ? nil : tools.map(OpenRouterTool.function),
       toolChoice: toolChoice,
       parallelToolCalls: tools.isEmpty ? nil : step.parallelToolCalls,
       models: modelsChain(primary: model.id, fallbacks: fallbackModels),

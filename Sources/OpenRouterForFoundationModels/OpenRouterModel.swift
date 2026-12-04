@@ -29,6 +29,9 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
   /// Whether this value was built from a catalog descriptor (capabilities are
   /// authoritative) versus a hand-written id (capabilities may be unknown).
   public let isCatalogBacked: Bool
+  /// `top_provider.max_completion_tokens` from the catalog: the most tokens
+  /// one answer may have. `nil` when unknown (an id-only model).
+  public let maxCompletionTokens: Int?
 
   public init(
     id: String,
@@ -41,8 +44,10 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
     inputModalities: Set<String> = ["text"],
     description: String? = nil,
     isFree: Bool? = nil,
-    isCatalogBacked: Bool = false
+    isCatalogBacked: Bool = false,
+    maxCompletionTokens: Int? = nil
   ) {
+    self.maxCompletionTokens = maxCompletionTokens
     self.id = id
     self.name = name ?? id
     self.contextLength = contextLength
@@ -67,6 +72,7 @@ public struct OpenRouterModel: Sendable, Hashable, Identifiable {
     self.id = descriptor.id
     self.name = descriptor.name ?? descriptor.id
     self.contextLength = descriptor.contextLength ?? descriptor.topProvider?.contextLength
+    self.maxCompletionTokens = descriptor.topProvider?.maxCompletionTokens
     self.pricing = pricing
     self.supportedParameters = params
     self.inputModalities = inputs

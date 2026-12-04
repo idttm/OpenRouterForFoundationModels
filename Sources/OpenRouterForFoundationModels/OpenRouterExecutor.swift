@@ -61,7 +61,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
   public init(configuration: Configuration) throws {
     try EndpointPolicy.validateBaseURL(configuration.baseURL, for: configuration.authMode)
     if let handle = configuration.transport {
-      self.init(configuration: configuration, transport: HostTransportAdapter(base: handle.transport))
+      self.init(configuration: configuration, transport: handle.transport)
       return
     }
     let sessionConfig = URLSessionConfiguration.default
@@ -76,7 +76,7 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
   init(configuration: Configuration, transport: any HTTPTransport) {
     self.configuration = configuration
 
-    let auth: OpenRouterAPI.Configuration.Auth
+    let auth: AuthMode
     switch configuration.authMode {
     case .apiKey(let key) where !key.isEmpty:
       auth = .apiKey(key)
@@ -84,11 +84,10 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       // Empty key or proxied: client omits Authorization; proxy headers applied per-request.
       auth = .none
     }
-    let apiConfig = OpenRouterAPI.Configuration(
+    let apiConfig = OpenRouterClient.Configuration(
       auth: auth,
       baseURL: configuration.baseURL,
-      httpReferer: configuration.appAttribution?.referer,
-      appTitle: configuration.appAttribution?.title
+      appAttribution: configuration.appAttribution
     )
     self.client = OpenRouterClient(configuration: apiConfig, transport: transport)
   }
@@ -187,4 +186,11 @@ public struct OpenRouterExecutor: LanguageModelExecutor {
       return configuration.authMode.sanitizedProxyHeaders
     }
   }
+}
+
+/// A failure after more than one attempt; the executor maps the underlying
+/// error and records the attempt count on it.
+struct RetriedFailure: Error {
+  let underlying: any Error
+  let attempts: Int
 }

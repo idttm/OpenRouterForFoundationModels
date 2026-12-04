@@ -2,23 +2,37 @@ import Foundation
 
 /// Response from `GET /api/v1/models`.
 package struct ModelsListResponse: Sendable, Decodable {
-  package var data: [ModelDescriptor]
+  package var data: [OpenRouterModelDescriptor]
 }
 
-/// A single model descriptor from the OpenRouter models catalog.
-package struct ModelDescriptor: Sendable, Hashable, Decodable {
-  package var id: String
-  package var name: String?
-  package var created: Int?
-  package var description: String?
-  package var contextLength: Int?
-  package var architecture: Architecture?
-  package var pricing: Pricing?
-  package var topProvider: TopProvider?
-  package var supportedParameters: [String]?
-  package var reasoning: ReasoningInfo?
+/// One entry of OpenRouter's model list (`GET {baseURL}/models`), as
+/// ``OpenRouterClient/listModels(headers:)`` returns it.
+///
+/// The fields this package reads are typed; ``raw`` is the whole entry as
+/// received, for fields it does not model.
+public struct OpenRouterModelDescriptor: Sendable, Hashable, Decodable {
+  public var id: String
+  public var name: String?
+  public var created: Int?
+  public var description: String?
+  public var contextLength: Int?
+  public var architecture: Architecture?
+  public var pricing: Pricing?
+  public var topProvider: TopProvider?
+  public var supportedParameters: [String]?
+  public var reasoning: ReasoningInfo?
+  /// The entry as received; `nil` for a descriptor built in code.
+  public var raw: JSONValue?
 
-  package init(
+  /// `top_provider.max_completion_tokens`: the most tokens one answer may
+  /// have, when OpenRouter says.
+  public var maxCompletionTokens: Int? { topProvider?.maxCompletionTokens }
+  /// `architecture.input_modalities` (`"text"`, `"image"`, `"file"`, …).
+  public var inputModalities: [String]? { architecture?.inputModalities }
+  /// `architecture.output_modalities`.
+  public var outputModalities: [String]? { architecture?.outputModalities }
+
+  public init(
     id: String,
     name: String? = nil,
     created: Int? = nil,
@@ -28,8 +42,10 @@ package struct ModelDescriptor: Sendable, Hashable, Decodable {
     pricing: Pricing? = nil,
     topProvider: TopProvider? = nil,
     supportedParameters: [String]? = nil,
-    reasoning: ReasoningInfo? = nil
+    reasoning: ReasoningInfo? = nil,
+    raw: JSONValue? = nil
   ) {
+    self.raw = raw
     self.id = id
     self.name = name
     self.created = created
@@ -49,13 +65,28 @@ package struct ModelDescriptor: Sendable, Hashable, Decodable {
     case supportedParameters = "supported_parameters"
   }
 
-  package struct Architecture: Sendable, Hashable, Decodable {
-    package var modality: String?
-    package var inputModalities: [String]?
-    package var outputModalities: [String]?
-    package var tokenizer: String?
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    name = try c.decodeIfPresent(String.self, forKey: .name)
+    created = try c.decodeIfPresent(Int.self, forKey: .created)
+    description = try c.decodeIfPresent(String.self, forKey: .description)
+    contextLength = try c.decodeIfPresent(Int.self, forKey: .contextLength)
+    architecture = try c.decodeIfPresent(Architecture.self, forKey: .architecture)
+    pricing = try c.decodeIfPresent(Pricing.self, forKey: .pricing)
+    topProvider = try c.decodeIfPresent(TopProvider.self, forKey: .topProvider)
+    supportedParameters = try c.decodeIfPresent([String].self, forKey: .supportedParameters)
+    reasoning = try c.decodeIfPresent(ReasoningInfo.self, forKey: .reasoning)
+    raw = try JSONValue(from: decoder)
+  }
 
-    package init(
+  public struct Architecture: Sendable, Hashable, Decodable {
+    public var modality: String?
+    public var inputModalities: [String]?
+    public var outputModalities: [String]?
+    public var tokenizer: String?
+
+    public init(
       modality: String? = nil,
       inputModalities: [String]? = nil,
       outputModalities: [String]? = nil,
@@ -74,16 +105,16 @@ package struct ModelDescriptor: Sendable, Hashable, Decodable {
     }
   }
 
-  package struct Pricing: Sendable, Hashable, Decodable {
-    package var prompt: String?
-    package var completion: String?
-    package var request: String?
-    package var image: String?
-    package var webSearch: String?
-    package var inputCacheRead: String?
-    package var inputCacheWrite: String?
+  public struct Pricing: Sendable, Hashable, Decodable {
+    public var prompt: String?
+    public var completion: String?
+    public var request: String?
+    public var image: String?
+    public var webSearch: String?
+    public var inputCacheRead: String?
+    public var inputCacheWrite: String?
 
-    package init(
+    public init(
       prompt: String? = nil,
       completion: String? = nil,
       request: String? = nil,
@@ -109,12 +140,12 @@ package struct ModelDescriptor: Sendable, Hashable, Decodable {
     }
   }
 
-  package struct TopProvider: Sendable, Hashable, Decodable {
-    package var contextLength: Int?
-    package var maxCompletionTokens: Int?
-    package var isModerated: Bool?
+  public struct TopProvider: Sendable, Hashable, Decodable {
+    public var contextLength: Int?
+    public var maxCompletionTokens: Int?
+    public var isModerated: Bool?
 
-    package init(
+    public init(
       contextLength: Int? = nil,
       maxCompletionTokens: Int? = nil,
       isModerated: Bool? = nil
@@ -131,14 +162,14 @@ package struct ModelDescriptor: Sendable, Hashable, Decodable {
     }
   }
 
-  package struct ReasoningInfo: Sendable, Hashable, Decodable {
-    package var supportedEfforts: [String]?
-    package var defaultEffort: String?
-    package var defaultEnabled: Bool?
-    package var mandatory: Bool?
-    package var supportsMaxTokens: Bool?
+  public struct ReasoningInfo: Sendable, Hashable, Decodable {
+    public var supportedEfforts: [String]?
+    public var defaultEffort: String?
+    public var defaultEnabled: Bool?
+    public var mandatory: Bool?
+    public var supportsMaxTokens: Bool?
 
-    package init(
+    public init(
       supportedEfforts: [String]? = nil,
       defaultEffort: String? = nil,
       defaultEnabled: Bool? = nil,

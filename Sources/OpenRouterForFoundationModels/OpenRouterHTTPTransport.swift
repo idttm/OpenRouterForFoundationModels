@@ -3,26 +3,10 @@ import OpenRouterAPI
 
 // MARK: - Public transport seam
 
-/// The HTTP layer an ``OpenRouterExecutor`` talks through.
-///
-/// Production uses `URLSession`. Supply your own transport to run a real
-/// `LanguageModelSession` against scripted responses without a network (see
-/// ``ScriptedOpenRouterTransport``), or to route traffic through your own
-/// networking stack.
-///
-/// The executor still validates the base URL, builds the request body, and
-/// attaches the headers it would send in production, so a transport sees the
-/// exact `URLRequest` (URL, headers, JSON body) OpenRouter would receive.
-public protocol OpenRouterHTTPTransport: Sendable {
-  /// Plain request/response (used by the `/models` catalog).
-  func data(for request: URLRequest) async throws -> (Data, URLResponse)
-
-  /// Streaming request. Return the raw response body as bytes (SSE `data:`
-  /// frames for chat completions) together with the HTTP response.
-  func bytes(
-    for request: URLRequest
-  ) async throws -> (AsyncThrowingStream<UInt8, Error>, URLResponse)
-}
+// `OpenRouterHTTPTransport` is declared in `OpenRouterAPI` (re-exported by
+// this module), so one transport serves a `LanguageModelSession`, a model
+// catalog and a plain `OpenRouterClient`. To run a session against scripted
+// responses without a network, see ``ScriptedOpenRouterTransport``.
 
 /// A transport carried inside ``OpenRouterExecutor/Configuration``.
 ///
@@ -30,7 +14,7 @@ public protocol OpenRouterHTTPTransport: Sendable {
 /// value; this handle gives it an identity. Two handles are equal only when
 /// they were created by the same `init`, so every model value that shares a
 /// handle shares one executor, and a new handle gets a new executor.
-public struct OpenRouterTransportHandle: Hashable, Sendable {
+public struct OpenRouterTransportHandle: Hashable, Sendable, OpenRouterHTTPTransport {
   private let identity: UUID
   /// The wrapped transport.
   public let transport: any OpenRouterHTTPTransport
@@ -47,20 +31,17 @@ public struct OpenRouterTransportHandle: Hashable, Sendable {
   public func hash(into hasher: inout Hasher) {
     hasher.combine(identity)
   }
-}
 
-/// Adapts a public transport to the package-internal client seam.
-struct HostTransportAdapter: HTTPTransport {
-  let base: any OpenRouterHTTPTransport
+  // MARK: OpenRouterHTTPTransport (forwards to the wrapped transport)
 
-  func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-    try await base.data(for: request)
+  public func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+    try await transport.data(for: request)
   }
 
-  func bytes(
+  public func bytes(
     for request: URLRequest
   ) async throws -> (AsyncThrowingStream<UInt8, Error>, URLResponse) {
-    try await base.bytes(for: request)
+    try await transport.bytes(for: request)
   }
 }
 

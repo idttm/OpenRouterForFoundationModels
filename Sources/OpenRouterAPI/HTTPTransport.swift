@@ -1,10 +1,23 @@
 import Foundation
 
-/// The HTTP seam ``OpenRouterClient`` talks through. Production uses
-/// ``URLSessionTransport``; tests inject a fake. The streaming body is a byte
-/// stream rather than `URLSession.AsyncBytes` so fakes can produce one.
-package protocol HTTPTransport: Sendable {
+/// The HTTP layer an ``OpenRouterClient`` (and, in
+/// `OpenRouterForFoundationModels`, an `OpenRouterExecutor` or
+/// `OpenRouterModelCatalog`) talks through.
+///
+/// Production uses `URLSession`. Supply your own transport to run requests
+/// against scripted responses without a network, or to route traffic through
+/// your own networking stack.
+///
+/// The caller still validates the base URL, builds the request body, and
+/// attaches the headers it would send in production, so a transport sees the
+/// exact `URLRequest` (URL, headers, JSON body) OpenRouter would receive.
+public protocol OpenRouterHTTPTransport: Sendable {
+  /// Plain request/response (`GET /models`, a non-streamed
+  /// `POST /chat/completions`).
   func data(for request: URLRequest) async throws -> (Data, URLResponse)
+
+  /// Streaming request. Return the raw response body as bytes (SSE `data:`
+  /// frames for chat completions) together with the HTTP response.
   func bytes(
     for request: URLRequest
   ) async throws -> (AsyncThrowingStream<UInt8, Error>, URLResponse)

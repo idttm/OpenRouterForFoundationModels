@@ -293,7 +293,7 @@ import Testing
     let req = makeRequest(entries: [prompt("hi")], tools: [try toolDef("clock")])
     let built = try RequestBuilder.build(from: req, model: toolModel, strictCapabilities: true)
     #expect(built.request.tools?.count == 1)
-    #expect(built.request.tools?.first?.function.name == "clock")
+    #expect(built.request.tools?.first?.functionTool?.function.name == "clock")
   }
 
   // MARK: - Structured output

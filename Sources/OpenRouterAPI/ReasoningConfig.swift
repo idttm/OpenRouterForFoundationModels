@@ -3,18 +3,18 @@ import Foundation
 /// OpenRouter unified `reasoning` request object.
 ///
 /// See: https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
-package struct ReasoningConfig: Sendable, Hashable, Codable {
+public struct OpenRouterReasoningConfig: Sendable, Hashable, Codable {
   /// OpenAI-style effort level. Mutually exclusive with ``maxTokens`` in spirit;
   /// both may be set and OpenRouter maps as needed.
-  package var effort: Effort?
+  public var effort: Effort?
   /// Anthropic-style token budget for reasoning.
-  package var maxTokens: Int?
+  public var maxTokens: Int?
   /// When true, model reasons but reasoning tokens are omitted from the response.
-  package var exclude: Bool?
+  public var exclude: Bool?
   /// Enable reasoning with defaults when no effort/maxTokens is set.
-  package var enabled: Bool?
+  public var enabled: Bool?
 
-  package init(
+  public init(
     effort: Effort? = nil,
     maxTokens: Int? = nil,
     exclude: Bool? = nil,
@@ -26,7 +26,7 @@ package struct ReasoningConfig: Sendable, Hashable, Codable {
     self.enabled = enabled
   }
 
-  package enum Effort: String, Sendable, Hashable, Codable, CaseIterable {
+  public enum Effort: String, Sendable, Hashable, Codable, CaseIterable {
     case max
     case xhigh
     case high

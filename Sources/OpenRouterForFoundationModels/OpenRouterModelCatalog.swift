@@ -40,14 +40,24 @@ public actor OpenRouterModelCatalog {
   /// Single-flight refresh so concurrent callers share one network fetch.
   private var inFlightRefresh: Task<[OpenRouterModel], Error>?
 
+  /// A catalog fetching `GET {baseURL}/models`.
+  ///
+  /// - Parameters:
+  ///   - auth: An API key (OpenRouter's host only) or a relay's headers.
+  ///   - transport: Your own HTTP transport (a relay host's networking stack,
+  ///     a scripted transport in tests); `nil` uses `URLSession`. The
+  ///     endpoint rule and headers are the same either way.
+  /// - Throws: `OpenRouterError.invalidEndpoint` when `auth` may not be sent
+  ///   to `baseURL`.
   public init(
     auth: AuthMode,
     baseURL: URL = OpenRouterModelCatalog.defaultBaseURL,
     cacheTTL: TimeInterval = OpenRouterModelCatalog.defaultCacheTTL,
-    appAttribution: AppAttribution? = nil
+    appAttribution: AppAttribution? = nil,
+    transport: (any OpenRouterHTTPTransport)? = nil
   ) throws {
     try EndpointPolicy.validateBaseURL(baseURL, for: auth)
-    let apiAuth: Configuration.Auth
+    let apiAuth: AuthMode
     let headers: [String: String]
     switch auth {
     case .apiKey(let key) where !key.isEmpty:
@@ -60,18 +70,22 @@ public actor OpenRouterModelCatalog {
       apiAuth = .none
       headers = [:]
     }
-    let sessionConfig = URLSessionConfiguration.default
-    sessionConfig.timeoutIntervalForRequest = 60
-    let session = URLSession(configuration: sessionConfig)
-    self.client = OpenRouterClient(
-      configuration: .init(
-        auth: apiAuth,
-        baseURL: baseURL,
-        httpReferer: appAttribution?.referer,
-        appTitle: appAttribution?.title
-      ),
-      transport: URLSessionTransport(session: session)
+    let configuration = OpenRouterClient.Configuration(
+      auth: apiAuth,
+      baseURL: baseURL,
+      appAttribution: appAttribution
     )
+    if let transport {
+      self.client = OpenRouterClient(configuration: configuration, transport: transport)
+    } else {
+      let sessionConfig = URLSessionConfiguration.default
+      sessionConfig.timeoutIntervalForRequest = 60
+      let session = URLSession(configuration: sessionConfig)
+      self.client = OpenRouterClient(
+        configuration: configuration,
+        transport: URLSessionTransport(session: session)
+      )
+    }
     self.requestHeaders = headers
     self.cacheTTL = cacheTTL
   }

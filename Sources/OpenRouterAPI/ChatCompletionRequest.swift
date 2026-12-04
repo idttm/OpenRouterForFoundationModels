@@ -1,34 +1,58 @@
 import Foundation
 
-/// Request body for `POST /api/v1/chat/completions`.
-package struct ChatCompletionRequest: Sendable, Codable {
-  package var model: String?
-  package var messages: [Message]
-  package var stream: Bool
-  package var temperature: Double?
-  package var topP: Double?
-  package var topK: Int?
-  package var maxTokens: Int?
-  package var stop: [String]?
-  package var seed: Int?
-  package var tools: [ToolDefinition]?
-  package var toolChoice: ToolChoice?
+/// Request body for `POST {baseURL}/chat/completions`.
+///
+/// Encoded with sorted keys and every field left `nil` omitted, so equal
+/// values encode to the same bytes (a prompt-cache prefix depends on it); a
+/// JSON Schema (a function tool's `parameters`, a `json_schema` response
+/// format) keeps its `x-order` property order on the wire. ``encodedBody()``
+/// returns exactly the bytes ``OpenRouterClient`` sends; a plain
+/// `JSONEncoder` sorts every key instead.
+///
+/// Decoding is lossless for what this type encodes: encode → decode → encode
+/// gives equal bytes. A message, content part or tool entry the typed cases
+/// cannot reproduce decodes as a raw entry and is sent exactly as received.
+/// (An `x-order` hint is consumed when a schema is written: the decoded
+/// schema has the order of the bytes, not the hint.)
+///
+/// ``OpenRouterClient`` sets ``stream`` itself: `false` for
+/// ``OpenRouterClient/send(_:headers:deadline:)``.
+public struct OpenRouterChatRequest: Sendable, Hashable, Codable {
+  /// The model id; `nil` with ``models`` lets OpenRouter pick from that list.
+  public var model: String?
+  public var messages: [OpenRouterMessage]
+  public var stream: Bool
+  public var temperature: Double?
+  public var topP: Double?
+  public var topK: Int?
+  /// `max_tokens`. Send this or ``maxCompletionTokens``, not both.
+  public var maxTokens: Int?
+  /// `max_completion_tokens`. Send this or ``maxTokens``, not both.
+  public var maxCompletionTokens: Int?
+  /// `max_tool_calls`: the most server-tool calls (web searches, for
+  /// example) the request may make.
+  public var maxToolCalls: Int?
+  public var stop: [String]?
+  public var seed: Int?
+  public var tools: [OpenRouterTool]?
+  public var toolChoice: OpenRouterToolChoice?
   /// `parallel_tool_calls`; `nil` leaves it to the provider.
-  package var parallelToolCalls: Bool?
-  package var responseFormat: ResponseFormat?
-  package var models: [String]?
-  package var route: String?
-  package var provider: ProviderPreferences?
-  package var plugins: [OpenRouterPlugin]?
-  package var reasoning: ReasoningConfig?
-  package var user: String?
+  public var parallelToolCalls: Bool?
+  public var responseFormat: OpenRouterResponseFormat?
+  /// Fallback models, tried in order.
+  public var models: [String]?
+  public var route: String?
+  public var provider: ProviderPreferences?
+  public var plugins: [OpenRouterPlugin]?
+  public var reasoning: OpenRouterReasoningConfig?
+  public var user: String?
   /// OpenRouter `session_id`: groups the requests of one conversation so they
   /// stick to one provider and reuse its prompt cache. Chosen by the host.
-  package var sessionID: String?
+  public var sessionID: String?
 
-  package init(
+  public init(
     model: String? = nil,
-    messages: [Message],
+    messages: [OpenRouterMessage],
     stream: Bool = true,
     temperature: Double? = nil,
     topP: Double? = nil,
@@ -36,17 +60,19 @@ package struct ChatCompletionRequest: Sendable, Codable {
     maxTokens: Int? = nil,
     stop: [String]? = nil,
     seed: Int? = nil,
-    tools: [ToolDefinition]? = nil,
-    toolChoice: ToolChoice? = nil,
+    tools: [OpenRouterTool]? = nil,
+    toolChoice: OpenRouterToolChoice? = nil,
     parallelToolCalls: Bool? = nil,
-    responseFormat: ResponseFormat? = nil,
+    responseFormat: OpenRouterResponseFormat? = nil,
     models: [String]? = nil,
     route: String? = nil,
     provider: ProviderPreferences? = nil,
     plugins: [OpenRouterPlugin]? = nil,
-    reasoning: ReasoningConfig? = nil,
+    reasoning: OpenRouterReasoningConfig? = nil,
     user: String? = nil,
-    sessionID: String? = nil
+    sessionID: String? = nil,
+    maxCompletionTokens: Int? = nil,
+    maxToolCalls: Int? = nil
   ) {
     self.model = model
     self.messages = messages
@@ -55,6 +81,8 @@ package struct ChatCompletionRequest: Sendable, Codable {
     self.topP = topP
     self.topK = topK
     self.maxTokens = maxTokens
+    self.maxCompletionTokens = maxCompletionTokens
+    self.maxToolCalls = maxToolCalls
     self.stop = stop
     self.seed = seed
     self.tools = tools
@@ -70,12 +98,21 @@ package struct ChatCompletionRequest: Sendable, Codable {
     self.sessionID = sessionID
   }
 
+  /// The body bytes ``OpenRouterClient`` sends for this request as it is
+  /// (``stream`` included): sorted keys, schemas in their declared property
+  /// order.
+  public func encodedBody() throws -> Data {
+    try RequestBodyEncoder.encode(self)
+  }
+
   private enum CodingKeys: String, CodingKey {
     case model, messages, stream, temperature, stop, seed, tools, models, route, provider, plugins,
       reasoning, user
     case topP = "top_p"
     case topK = "top_k"
     case maxTokens = "max_tokens"
+    case maxCompletionTokens = "max_completion_tokens"
+    case maxToolCalls = "max_tool_calls"
     case toolChoice = "tool_choice"
     case parallelToolCalls = "parallel_tool_calls"
     case responseFormat = "response_format"
@@ -83,7 +120,9 @@ package struct ChatCompletionRequest: Sendable, Codable {
   }
 }
 
-package enum ResponseFormat: Sendable, Hashable, Codable {
+/// The request's `response_format`: JSON mode, or a JSON Schema the answer
+/// must follow.
+public enum OpenRouterResponseFormat: Sendable, Hashable, Codable {
   case jsonObject
   case jsonSchema(name: String, strict: Bool, schema: JSONValue)
 
@@ -95,7 +134,7 @@ package enum ResponseFormat: Sendable, Hashable, Codable {
     case name, strict, schema
   }
 
-  package init(from decoder: Decoder) throws {
+  public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let type = try c.decode(String.self, forKey: .type)
     switch type {
@@ -113,7 +152,7 @@ package enum ResponseFormat: Sendable, Hashable, Codable {
     }
   }
 
-  package func encode(to encoder: Encoder) throws {
+  public func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
     switch self {
     case .jsonObject:

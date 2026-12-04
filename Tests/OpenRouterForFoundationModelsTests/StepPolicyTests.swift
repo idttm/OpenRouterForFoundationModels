@@ -121,7 +121,7 @@ import Testing
   }
 
   private func toolNames(_ request: ChatCompletionRequest) -> [String] {
-    (request.tools ?? []).map(\.function.name)
+    (request.tools ?? []).compactMap(\.functionTool?.function.name)
   }
 
   private func toolCallReply(id: String, value: String) -> ScriptedOpenRouterTransport.Reply {

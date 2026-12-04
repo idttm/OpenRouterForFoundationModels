@@ -155,7 +155,7 @@ import Testing
       strictCapabilities: true
     )
     #expect(built.request.model == "anthropic/claude-sonnet-5")
-    #expect(built.request.tools?.map(\.function.name) == ["clock"])
+    #expect(built.request.tools?.compactMap(\.functionTool?.function.name) == ["clock"])
     #expect(built.request.reasoning?.effort == .high)
     guard case .jsonSchema? = built.request.responseFormat else {
       Issue.record("expected a json_schema response_format for an id-only model")

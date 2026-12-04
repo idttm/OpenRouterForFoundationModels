@@ -25,7 +25,7 @@ import Testing
     let request = ChatCompletionRequest(
       model: "org/model",
       messages: [.user("hi")],
-      tools: [ToolDefinition(name: "pick", description: "d", parameters: schema)],
+      tools: [.function(ToolDefinition(name: "pick", description: "d", parameters: schema))],
       responseFormat: .jsonSchema(name: "answer", strict: true, schema: schema)
     )
 

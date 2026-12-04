@@ -1,9 +1,13 @@
 import Foundation
-import OpenRouterAPI
 
 /// When a failed request is sent again.
 ///
-/// A request is retried only while **nothing has reached the session yet**:
+/// One rule serves both paths: a `LanguageModelSession` turn (through
+/// `OpenRouterRequestOptions.retry`) and ``OpenRouterClient``'s non-streamed
+/// calls (through ``OpenRouterClient/Configuration/retryPolicy``, off unless
+/// the host sets one).
+///
+/// On a session, a request is retried only while **nothing has reached the session yet**:
 /// no text, reasoning or tool-call delta of the failed attempt was delivered.
 /// After the first delta a failure surfaces unchanged, so output is never
 /// duplicated. Retried failures:
@@ -12,7 +16,8 @@ import OpenRouterAPI
 ///   ``maxServerDelay`` is not waited out, the request fails with
 ///   `LanguageModelError.rateLimited` and its `resetDate`;
 /// - HTTP 408, 502, 503 and 504, and the same codes (or a rate-limit /
-///   timeout code) reported in an HTTP 200 stream before any content;
+///   timeout code) reported in an HTTP 200 stream before any content, or in
+///   the `error` object of a 200 body (``OpenRouterClient``);
 /// - a connection that is lost or cannot be opened before the first byte.
 ///
 /// Never retried: other 4xx (bad requests, credentials, credits, moderation),
@@ -20,9 +25,11 @@ import OpenRouterAPI
 ///
 /// Waits grow exponentially from ``initialBackoff`` (capped by ``maxBackoff``,
 /// reduced by up to ``jitter``), and all waits of one request together stay
-/// within ``maxTotalWait``. Attempts beyond the first are reported as
-/// ``OpenRouterUsageMetadata/attempts`` on the step's usage and transcript
-/// entry, and as ``OpenRouterErrorMetadata/attempts`` on a mapped error.
+/// within ``maxTotalWait``. On a session, attempts beyond the first are
+/// reported as `OpenRouterUsageMetadata.attempts` on the step's usage and
+/// transcript entry, and as `OpenRouterErrorMetadata.attempts` on a mapped
+/// error; on ``OpenRouterClient`` as ``OpenRouterAPIError/attempts`` (see
+/// ``OpenRouterClient/attempts(of:)``).
 public struct OpenRouterRetryPolicy: Hashable, Sendable {
   /// Retries after the first attempt; `0` turns retries off.
   public var maxRetries: Int
@@ -41,7 +48,7 @@ public struct OpenRouterRetryPolicy: Hashable, Sendable {
   public var maxTotalWait: TimeInterval
 
   /// Test hook: replaces sleeping, randomness and the clock.
-  var environment: RetryEnvironment?
+  package var environment: RetryEnvironment?
 
   public init(
     maxRetries: Int = 2,
@@ -76,7 +83,7 @@ extension OpenRouterRetryPolicy {
   /// - Parameters:
   ///   - waited: Seconds already waited for this request.
   ///   - random: A value in `0..<1` that picks the jitter.
-  func delay(
+  package func delay(
     beforeRetry retry: Int,
     after error: any Error,
     waited: TimeInterval,
@@ -100,15 +107,15 @@ extension OpenRouterRetryPolicy {
   }
 
   /// HTTP statuses (or numeric stream codes) worth another attempt.
-  static let retryableStatuses: Set<Int> = [408, 429, 502, 503, 504]
+  package static let retryableStatuses: Set<Int> = [408, 429, 502, 503, 504]
 
   /// Transport failures that happen before a response, where another
   /// connection may succeed.
-  static let retryableURLErrors: Set<URLError.Code> = [
+  package static let retryableURLErrors: Set<URLError.Code> = [
     .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
   ]
 
-  static func isRetryable(_ error: any Error) -> Bool {
+  package static func isRetryable(_ error: any Error) -> Bool {
     switch error {
     case is CancellationError:
       return false
@@ -126,7 +133,7 @@ extension OpenRouterRetryPolicy {
   }
 
   /// The wait the server asked for, in seconds from `now`.
-  static func serverDelay(for error: any Error, now: Date) -> TimeInterval? {
+  package static func serverDelay(for error: any Error, now: Date) -> TimeInterval? {
     guard let api = error as? APIError else { return nil }
     if let seconds = api.retryAfterSeconds { return max(0, seconds) }
     if let reset = api.resetDate { return max(0, reset.timeIntervalSince(now)) }
@@ -143,12 +150,12 @@ extension OpenRouterRetryPolicy {
 
 /// Sleeping, randomness and the clock a retry loop uses. Identity-hashed so a
 /// policy carrying one still gives the executor configuration a stable key.
-final class RetryEnvironment: Hashable, Sendable {
-  let sleep: @Sendable (TimeInterval) async throws -> Void
-  let random: @Sendable () -> Double
-  let now: @Sendable () -> Date
+package final class RetryEnvironment: Hashable, Sendable {
+  package let sleep: @Sendable (TimeInterval) async throws -> Void
+  package let random: @Sendable () -> Double
+  package let now: @Sendable () -> Date
 
-  init(
+  package init(
     sleep: @escaping @Sendable (TimeInterval) async throws -> Void,
     random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) },
     now: @escaping @Sendable () -> Date = { Date() }
@@ -159,18 +166,11 @@ final class RetryEnvironment: Hashable, Sendable {
   }
 
   /// Real time: `Task.sleep`, which ends early with `CancellationError`.
-  static let live = RetryEnvironment(sleep: { seconds in
+  package static let live = RetryEnvironment(sleep: { seconds in
     guard seconds > 0 else { return try Task.checkCancellation() }
     try await Task.sleep(for: .seconds(seconds))
   })
 
-  static func == (lhs: RetryEnvironment, rhs: RetryEnvironment) -> Bool { lhs === rhs }
-  func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
-}
-
-/// A failure after more than one attempt; the executor maps the underlying
-/// error and records the attempt count on it.
-struct RetriedFailure: Error {
-  let underlying: any Error
-  let attempts: Int
+  package static func == (lhs: RetryEnvironment, rhs: RetryEnvironment) -> Bool { lhs === rhs }
+  package func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
