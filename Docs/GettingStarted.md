@@ -21,7 +21,7 @@ Add the package dependency:
 dependencies: [
   .package(
     url: "https://github.com/idttm/OpenRouterForFoundationModels.git",
-    from: "0.3.1"
+    from: "0.4.0"
   )
 ]
 ```

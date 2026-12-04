@@ -22,7 +22,7 @@ Unlike a single-provider bridge, OpenRouter is a **router**: pick any model id, 
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.3.1")
+  .package(url: "https://github.com/idttm/OpenRouterForFoundationModels.git", from: "0.4.0")
 ]
 ```
 
@@ -30,6 +30,8 @@ dependencies: [
 import FoundationModels
 import OpenRouterForFoundationModels
 ```
+
+Only the client, without Foundation Models? Depend on the `OpenRouterAPI` product and `import OpenRouterAPI` (see [Without a session](#without-a-session)).
 
 ## Quick start
 
@@ -347,6 +349,136 @@ Per-run results, cost basis and caveats are in **[Docs/Benchmarks.md](Docs/Bench
 version with 20 invented scenarios. Run it with your own key
 (`swift run AgentBenchmark`); it has offline smoke tests (`swift test`).
 
+## Without a session
+
+`OpenRouterClient` sends one Chat Completions request and returns the decoded response. Use it where a `LanguageModelSession` does not fit: function tools whose calls your code runs, a short completion without tools, a request with OpenRouter's server-side web search. It is re-exported by `OpenRouterForFoundationModels`; to use it alone, without Foundation Models, depend on the `OpenRouterAPI` product and `import OpenRouterAPI`.
+
+```swift
+import OpenRouterAPI
+
+let client = OpenRouterClient(configuration: .init(auth: .apiKey(apiKey)))
+
+let reply = try await client.send(
+  OpenRouterChatRequest(
+    model: "google/gemma-4-26b-a4b-it:free",
+    messages: [.user("Name three prime numbers.")],
+    maxCompletionTokens: 200
+  )
+)
+print(reply.text ?? "", reply.model ?? "", reply.usage?.totalTokens ?? 0)
+```
+
+The client checks where a request goes before it builds or sends anything, with the same rule and the same `AuthMode` as a session: `.apiKey` is sent only to `https://openrouter.ai`; a relay is the other mode, `.proxied(headers:)`, which sends the relay's own headers (sanitised) and no key from the package, over HTTPS (or plain HTTP to `localhost`, `127.0.0.1` or `::1`). `.none` is a relay with no headers. Anything else throws `OpenRouterEndpointError`, and nothing is sent.
+
+```swift
+let relayed = OpenRouterClient(
+  configuration: .init(
+    auth: .proxied(headers: ["X-App-Token": relayToken]),
+    baseURL: URL(string: "https://api.example.com/openrouter/v1")!
+  )
+)
+```
+
+`send` and `sendWithHTTPDetails` send once by default. To retry a 429, a 408, 502, 503 or 504, a retryable `error` object in a 200 body, or a lost connection, set the same retry policy a session uses, and bound the whole call with a deadline if you need one:
+
+```swift
+let patient = OpenRouterClient(
+  configuration: .init(auth: .apiKey(apiKey), retryPolicy: .default)
+)
+do {
+  _ = try await patient.send(request, deadline: Date.now.addingTimeInterval(20))
+} catch {
+  print(OpenRouterClient.attempts(of: error) ?? 1)
+}
+```
+
+An HTTP error and an `error` object inside a 200 body (top level or on a choice) both throw `OpenRouterAPIError` (`kind`, `statusCode`, `code`, `message`, `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`; `contextWindow` and `contextTokenCount` when a context-length message states them).
+
+### Host-run tools
+
+`functionCalls` holds only the calls that are safe to run: a call with an id and a name, in a choice that did not end by `length`, `content_filter` or an error, whose arguments are a complete JSON object. Anything else with an id is in `unfinishedFunctionCalls`; a call without an id is in neither list and is never given one. `assistantMessage` is the assistant turn to send back: its text, the runnable calls and `reasoning_details` as received.
+
+```swift
+let lookup = OpenRouterFunctionTool(
+  name: "lookup_order",
+  description: "Looks up an order by number.",
+  parameters: [
+    "type": "object",
+    "properties": ["number": ["type": "string"]],
+    "required": ["number"],
+  ]
+)
+var request = OpenRouterChatRequest(
+  model: "openai/gpt-5-mini",
+  messages: [.system("Answer from the order system."), .user("Where is order 1042?")],
+  tools: [.function(lookup)],
+  toolChoice: .auto
+)
+var response = try await client.send(request)
+while let assistant = response.assistantMessage, !response.functionCalls.isEmpty {
+  request.messages.append(assistant)
+  for call in response.functionCalls {
+    request.messages.append(call.output(try await runTool(call.name, call.arguments)))
+  }
+  response = try await client.send(request)
+}
+if !response.unfinishedFunctionCalls.isEmpty {
+  // Cut off (finish reason `length`, a filter, an error): never run them.
+  throw StopReason.unfinished(response.rawFinishReason)
+}
+print(response.text ?? "")
+```
+
+### Hosted web search with citations
+
+```swift
+let searched = try await client.send(
+  OpenRouterChatRequest(
+    model: "openai/gpt-5-mini",
+    messages: [.user("What changed in the tide tables this week?")],
+    tools: [
+      .webSearch(
+        OpenRouterWebSearchTool(
+          maxResults: 5,
+          userLocation: .init(city: "Bristol", country: "GB"),
+          excludedDomains: ["example.net"]
+        )
+      )
+    ],
+    maxToolCalls: 2
+  )
+)
+for citation in searched.citations {
+  print(citation.url, citation.title ?? "", citation.publishedDate ?? "", citation.range as Any)
+}
+print(searched.usage?.webSearchRequests ?? 0, searched.usage?.cost ?? 0)
+```
+
+Citations are the message's `url_citation` annotations, one per URL in the order received. `range` counts Unicode scalars of the choice's `text` and is `nil` when the span does not fit it; which unit OpenRouter's `start_index` / `end_index` count in is not verified here, so each citation also carries them as sent (`startIndex`, `endIndex`). Any other server tool is `.server(type:parameters:)`, and any other entry `.raw(JSONValue)`. A decoded request keeps every message, content part and tool entry exactly: one that a typed case cannot reproduce stays raw.
+
+### Send it yourself
+
+When the operating system may suspend the app before a reply arrives, hand the request to a background `URLSession` and decode the reply after a relaunch. `urlRequest(for:)` returns exactly what `send` would send (URL, headers, body bytes); `decodeResponse` decodes the reply exactly as `send` would, errors included:
+
+```swift
+let urlRequest = try client.urlRequest(for: request)
+let bodyFile = FileManager.default.temporaryDirectory.appending(path: "request.json")
+try urlRequest.httpBody?.write(to: bodyFile)
+backgroundSession.uploadTask(with: urlRequest, fromFile: bodyFile).resume()
+
+// Later, with the bytes, status and headers the background session delivered:
+do {
+  let response = try OpenRouterClient.decodeResponse(data, statusCode: status, headers: headers)
+  print(response.text ?? "")
+} catch let error as OpenRouterAPIError {
+  print(error.kind, error.statusCode ?? 0, error.retryAfterSeconds ?? 0)
+}
+```
+
+### Behind a relay
+
+`sendWithHTTPDetails` returns the response with the HTTP status and response headers, so a host reads its relay's own headers (`reply.header("X-Relay-Quota")`); printing the reply shows the status and header names, never header values. `listModels()` returns `OpenRouterModelDescriptor`s (context length, `maxCompletionTokens`, pricing, supported parameters, modalities, and the entry's `raw` JSON) through the client's transport, and `OpenRouterModelCatalog(auth:baseURL:transport:)` takes your own transport too. Request bodies are encoded with sorted keys: equal requests are equal bytes (`OpenRouterChatRequest.encodedBody()`).
+
 ## Testing your app without a network
 
 Pass a transport to any `OpenRouterLanguageModel` initializer. The framework still builds the real executor, so your tests see the exact request JSON (tool schemas, `tool_call_id`s, reasoning) and can script any reply:
@@ -405,7 +537,7 @@ When the package or Foundation Models SDK changes, follow [Docs/MAINTENANCE.md](
 
 | Target | Role |
 | --- | --- |
-| `OpenRouterAPI` | HTTP client, SSE, request/response types, models catalog DTO |
+| `OpenRouterAPI` | Public Chat Completions client (`OpenRouterClient`), request/response/error types, `AuthMode`, transport, retry policy; also a library product |
 | `OpenRouterForFoundationModels` | `LanguageModel` / `LanguageModelExecutor` bridge |
 | `OpenRouterExample` | CLI for list / inspect / stream |
 | `Examples/DemoApp` | **OpenRouterDemo** iOS 27 reference app (Xcode project) |

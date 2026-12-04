@@ -24,8 +24,8 @@ AuthMode.apiKey("sk-or-…")
 
 - The key leaves the device as `Authorization: Bearer …` toward OpenRouter.
 - **Do not** ship a hardcoded key in an App Store binary; anyone can extract it.
-- Empty key → `OpenRouterError.missingOrInvalidCredential` at request time.
-- `description` / `debugDescription` never print the key — only `<redacted N chars>` or `<empty>`.
+- Empty key → `OpenRouterError.missingOrInvalidCredential` at request time on a session; `OpenRouterClient` sends no `Authorization` for an empty key.
+- `description` / `debugDescription` and the mirror `dump` and debuggers read never print the key — only `<redacted N chars>` or `<empty>`.
 
 ### `.proxied` — production
 
@@ -39,12 +39,14 @@ AuthMode.proxied(headers: [
 - Relay attaches the real OpenRouter key server-side.
 - Client headers are **sanitized**; they cannot set `Authorization` or other protected fields.
 - `embedsClientSecret` is `false` for proxied mode.
+- `AuthMode.none` is `.proxied(headers: [:])`: a relay that needs no headers.
+- Descriptions and mirrors print the header **names** only, never their values.
 
 ---
 
 ## EndpointPolicy
 
-Shared validation used by `OpenRouterExecutor` and `OpenRouterModelCatalog`.
+One rule for every path: `OpenRouterExecutor` and `OpenRouterModelCatalog` check it through `EndpointPolicy` (throwing `OpenRouterError.invalidEndpoint`), and `OpenRouterClient` checks the same rule on `send`, `sendWithHTTPDetails`, `urlRequest(for:)` and `listModels` before a request is built or the transport is called (throwing `OpenRouterEndpointError`; `OpenRouterClient.Configuration.validate()` checks it up front). There is no way around it: the client has no option that skips it.
 
 ### API key + baseURL
 
@@ -99,6 +101,8 @@ Other `http://` hosts are rejected. Embedded credentials in the URL are always r
 
 Safe pattern: send only app-defined headers such as `X-App-Token`, `X-User-Id`, or a short-lived session JWT.
 
+The same filter applies to the per-request `headers:` of `OpenRouterClient` (`send`, `sendWithHTTPDetails`, `urlRequest(for:)`, `listModels`): they cannot replace `Authorization`, `Content-Type` or `User-Agent`, and the package's own headers are applied again after them.
+
 ---
 
 ## Key handling recommendations
@@ -133,7 +137,8 @@ Catalog and chat/completions both honor the same auth mode: proxied headers are 
 
 ## Error and log hygiene
 
-- Public failures map to `OpenRouterError` or `LanguageModelError` — not internal `APIError`.
+- Session failures map to `OpenRouterError` or `LanguageModelError`. `OpenRouterClient` (no session) throws `OpenRouterEndpointError` for a refused configuration and `OpenRouterAPIError` for an HTTP error or an `error` object in a 200 body; its `message` is the server's text, so treat it like any upstream text before showing or logging it.
+- Nothing the client prints carries a secret: `AuthMode`, `OpenRouterClient.Configuration` (its base URL printed without user info or query) and `OpenRouterHTTPReply` print the mode, header **names**, the status and ids only, never a key or a header value, in `description`, `debugDescription` and the mirror `dump` and debuggers read. `OpenRouterHTTPReply.headers` itself holds the values as received: do not log that dictionary.
 - `OpenRouterError.sanitize` redacts patterns resembling:
   - `sk-or-…` OpenRouter keys
   - Generic `sk-…` secrets

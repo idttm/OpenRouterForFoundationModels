@@ -95,7 +95,7 @@ public protocol OpenRouterHTTPTransport: Sendable {
 }
 ```
 
-Pass one as `transport:` to any `OpenRouterLanguageModel` initializer. The model wraps it in an `OpenRouterTransportHandle` (hashed by identity) that rides in `OpenRouterExecutor.Configuration`, so the framework builds the normal executor with it. The transport receives the exact `URLRequest` OpenRouter would get (URL, headers including `Authorization`, JSON body).
+Declared in `OpenRouterAPI` (re-exported), so one transport serves a session, `OpenRouterModelCatalog(…, transport:)` and `OpenRouterClient`. Pass one as `transport:` to any `OpenRouterLanguageModel` initializer. The model wraps it in an `OpenRouterTransportHandle` (hashed by identity) that rides in `OpenRouterExecutor.Configuration`, so the framework builds the normal executor with it. The transport receives the exact `URLRequest` OpenRouter would get (URL, headers including `Authorization`, JSON body).
 
 ### `ScriptedOpenRouterTransport` (`@_spi(Testing)`)
 
@@ -180,7 +180,7 @@ Keys for `respond(…, metadata:)` / `streamResponse(…, metadata:)`; values ar
 | `maxTotalWait` | `12` s | All waits of one request together |
 | `.default`, `.disabled` | | |
 
-Retried, only while nothing of the attempt reached the session: 429, 408, 502, 503, 504 (HTTP or in-stream before any delta), and `URLError` `.networkConnectionLost`, `.cannotConnectToHost`, `.cannotFindHost`, `.dnsLookupFailed` before a response. Never: other 4xx, 500, decoding failures, cancellation (a cancelled wait throws `CancellationError`). A retried step reports `OpenRouterUsageMetadata.attempts`; a mapped error after retries carries `OpenRouterErrorMetadata.attempts`.
+Declared in `OpenRouterAPI` (re-exported); also `OpenRouterClient.Configuration.retryPolicy` (default `.disabled` there), where the same statuses and a retryable `error` object in a 200 body are retried. On a session, retried only while nothing of the attempt reached the session: 429, 408, 502, 503, 504 (HTTP or in-stream before any delta), and `URLError` `.networkConnectionLost`, `.cannotConnectToHost`, `.cannotFindHost`, `.dnsLookupFailed` before a response. Never: other 4xx, 500, decoding failures, cancellation (a cancelled wait throws `CancellationError`). A retried step reports `OpenRouterUsageMetadata.attempts`; a mapped error after retries carries `OpenRouterErrorMetadata.attempts`.
 
 ### `OpenRouterPromptCaching`
 
@@ -225,6 +225,7 @@ Encoded images are cached (32 entries / 24 MB, least recently used out) by a SHA
 public enum AuthMode: Hashable, Sendable {
   case apiKey(String)
   case proxied(headers: [String: String])
+  public static var none: AuthMode { get }   // .proxied(headers: [:])
 }
 ```
 
@@ -232,9 +233,9 @@ public enum AuthMode: Hashable, Sendable {
 | --- | --- |
 | `embedsClientSecret` | `true` when a non-empty API key is embedded |
 | `sanitizedProxyHeaders` | Headers after `EndpointPolicy.sanitizeProxyHeaders` (empty for apiKey) |
-| `description` / `debugDescription` | Fully redacted secrets (`<redacted N chars>`) |
+| `description` / `debugDescription` / mirror | Fully redacted secrets (`<redacted N chars>`), header names only |
 
-Equality compares full credential material (required for executor caching). Logging uses redacted descriptions only.
+Declared in `OpenRouterAPI` (re-exported) and shared by the session path and `OpenRouterClient`. Equality compares full credential material (required for executor caching). Logging uses redacted descriptions only.
 
 ### `EndpointPolicy`
 
@@ -244,7 +245,7 @@ Shared baseURL and proxy-header rules.
 | --- | --- |
 | `trustedAPIKeyHosts` | `openrouter.ai`, `www.openrouter.ai` |
 | `protectedHeaderNames` | `authorization`, hop-by-hop, cookie, content-length, … |
-| `validateBaseURL(_:for:)` | Throws `OpenRouterError.invalidEndpoint` when disallowed |
+| `validateBaseURL(_:for:)` | Throws `OpenRouterError.invalidEndpoint` when disallowed (`OpenRouterClient` applies the same rule and throws `OpenRouterEndpointError`) |
 | `isAllowedProxyURL(_:)` | HTTPS, or HTTP only for localhost / 127.0.0.1 / ::1 |
 | `sanitizeProxyHeaders(_:)` | Strip CR/LF, drop protected / content-type / user-agent |
 
@@ -278,6 +279,7 @@ public struct AppAttribution: Sendable, Hashable {
 | `description` | Optional catalog blurb |
 | `isFree` | Free detection result |
 | `isCatalogBacked` | Built from `/models` descriptor |
+| `maxCompletionTokens` | `top_provider.max_completion_tokens` from the catalog; `nil` for an id-only model |
 
 **Capabilities**
 
@@ -318,7 +320,7 @@ OpenRouterModel.Capabilities(
 | --- | --- |
 | `defaultBaseURL` | `https://openrouter.ai/api/v1` |
 | `defaultCacheTTL` | `3600` seconds |
-| `init(auth:baseURL:cacheTTL:appAttribution:)` | Throws if endpoint policy fails |
+| `init(auth:baseURL:cacheTTL:appAttribution:transport:)` | Throws if endpoint policy fails; `transport` (default `nil` = `URLSession`) lets a relay host use its own networking |
 | `refresh(force:)` | Fetch or return cache; single-flight |
 | `models()` | Cached list |
 | `freeModels()` | `matching: .free` |
@@ -467,6 +469,88 @@ A tool step reports on its `Transcript.ToolCalls` entry (the first call's metada
 
 ---
 
+## Without a session: `OpenRouterClient` (module and product `OpenRouterAPI`)
+
+One Chat Completions request in, one decoded response out, with no Foundation Models dependency. Re-exported by `OpenRouterForFoundationModels`; depend on the `OpenRouterAPI` product to use it alone. Guide: README, "Without a session".
+
+### `OpenRouterClient`
+
+| Member | Description |
+| --- | --- |
+| `init(configuration:session:)`, `init(configuration:transport:)` | On `URLSession`, or on any `OpenRouterHTTPTransport` |
+| `send(_:headers:deadline:)` | `POST {baseURL}/chat/completions` (non-streamed) → `OpenRouterChatResponse` |
+| `sendWithHTTPDetails(_:headers:deadline:)` | The same → `OpenRouterHTTPReply<OpenRouterChatResponse>` (body, `statusCode`, `headers`, `header(_:)`) |
+| `urlRequest(for:streaming:headers:)` | The exact `URLRequest` `send` sends (URL, headers, body bytes) |
+| `decodeResponse(_:from:)`, `decodeResponse(_:statusCode:headers:)` (static) | Decode a reply the host fetched itself, exactly as `send` does, errors included |
+| `listModels(headers:)` | `GET {baseURL}/models` → `[OpenRouterModelDescriptor]`, through the client's transport; never retried |
+| `attempts(of:)`, `attemptsUserInfoKey` (static) | HTTP attempts of a retried call, from `OpenRouterAPIError.attempts` or a `URLError`'s `userInfo` |
+
+Every path checks `Configuration.validate()` first and throws `OpenRouterEndpointError` before anything is built or sent. Per-request `headers` are sanitised like proxy headers and cannot replace `Authorization`, `Content-Type` or `User-Agent`. `deadline` bounds the whole call (attempts and waits); each attempt's `timeoutInterval` is cut to the time left.
+
+### `OpenRouterClient.Configuration`
+
+| Member | Default | Description |
+| --- | --- | --- |
+| `auth` (`Auth` = `AuthMode`) | | `.apiKey` (OpenRouter's host over HTTPS only; an empty key sends no `Authorization`), `.proxied(headers:)` / `.none` (a relay: HTTPS or loopback HTTP, no key) |
+| `baseURL` | `defaultBaseURL` = `https://openrouter.ai/api/v1` | API root |
+| `appAttribution` | `nil` | `HTTP-Referer` / `X-OpenRouter-Title` |
+| `retryPolicy` | `.disabled` | `OpenRouterRetryPolicy` for `send` / `sendWithHTTPDetails` |
+| `validate()` | | Throws `OpenRouterEndpointError` |
+
+`description`, `debugDescription` and the mirror print the redacted auth mode, the base URL without user info or query, and the retry count.
+
+### `OpenRouterChatRequest`
+
+`Codable`, `Hashable`. Fields: `model`, `messages`, `stream` (set by the client), `temperature`, `topP`, `topK`, `maxTokens` / `maxCompletionTokens` (send one), `maxToolCalls`, `stop`, `seed`, `tools`, `toolChoice` (`OpenRouterToolChoice`: `.auto`, `.none`, `.required`, `.function(name:)`), `parallelToolCalls`, `responseFormat` (`OpenRouterResponseFormat`: `.jsonObject`, `.jsonSchema(name:strict:schema:)`), `models`, `route`, `provider` (`ProviderPreferences`), `plugins`, `reasoning` (`OpenRouterReasoningConfig`: `effort`, `maxTokens`, `exclude`, `enabled`), `user`, `sessionID`. `encodedBody()` returns the bytes the client sends: sorted keys, every unset field omitted, schemas in their `x-order` property order. Encode → decode → encode gives equal bytes; an entry a typed case cannot reproduce decodes raw.
+
+| Type | Cases / members |
+| --- | --- |
+| `OpenRouterMessage` | `role` (`Role`: `.system`, `.user`, `.assistant`, `.tool`, or any string), `content`, `name`, `toolCallID`, `toolCalls`, `reasoning`, `reasoningDetails`, `cacheControl`, `raw`; `.system(_:)`, `.user(_:)` (text or parts), `.assistant(_:)`, `.tool(id:content:)`, `.raw(_:)` |
+| `OpenRouterMessageContent` | `.text(String)`, `.parts([OpenRouterContentPart])`, `textValue` |
+| `OpenRouterContentPart` | `.text(text:)`, `.imageURL(url:detail:)` (`https:` or `data:` URL), `.raw(JSONValue)` |
+| `OpenRouterToolCall` | `id`, `type`, `function` (`name`, `arguments`) — an assistant message's replayed call |
+| `OpenRouterCacheControl` | `type` (`"ephemeral"`), `ttl` |
+| `OpenRouterTool` | `.function(OpenRouterFunctionTool)`, `.webSearch(OpenRouterWebSearchTool)`, `.server(type:parameters:)`, `.raw(JSONValue)`; `functionTool` |
+| `OpenRouterFunctionTool` | `init(name:description:parameters:strict:)`; `strict` `nil` writes no key |
+| `OpenRouterWebSearchTool` | `{"type":"openrouter:web_search","parameters":{…}}`: `engine`, `mode`, `maxUses`, `maxTotalResults`, `maxResults`, `maxCharacters`, `userLocation` (`city`, `region`, `country`; sent as `approximate`), `allowedDomains`, `excludedDomains` |
+
+### `OpenRouterChatResponse`
+
+`id`, `model` (the model that served it), `choices` (`Choice`: `index`, `message`, `rawFinishReason`, `finishReason`, `nativeFinishReason`, `error`), `usage`, `error`. Lenient: an unknown annotation, content part or tool-call type, or a malformed `usage`, never fails the response. Conveniences, on the response (first choice) and on each `Choice`:
+
+| Member | Description |
+| --- | --- |
+| `text`, `refusal` | The message text (string content, or joined text parts) and `refusal` |
+| `finishReason` (`OpenRouterFinishReason`: `.stop`, `.length`, `.toolCalls`, `.contentFilter`, `.error`, `.other`), `rawFinishReason`, `nativeFinishReason` | Why it ended |
+| `functionCalls` | `[OpenRouterFunctionCall]` safe to run: id and name present, choice not ended by `length` / `content_filter` / error, arguments a complete JSON object (`""` → `{}`, an object → its sorted JSON text) |
+| `unfinishedFunctionCalls` | Calls with an id that must not run; a call without an id is in neither list |
+| `assistantMessage` | The assistant turn to replay: text, the runnable calls, `reasoning_details` as received |
+| `citations` | `[OpenRouterCitation]`: `url_citation` annotations, one per URL in the order received |
+| `reasoningDetails` | `reasoning_details` as received |
+
+| Type | Members |
+| --- | --- |
+| `OpenRouterResponseMessage` | `role`, `content`, `refusal`, `toolCalls` (`OpenRouterResponseToolCall`: `index`, `id`, `type`, `name`, `arguments`), `reasoning`, `reasoningDetails`, `annotations` (`OpenRouterAnnotation`: `type`, `url`, `title`, `content`, `startIndex`, `endIndex`, `publishedDate`, `raw`) |
+| `OpenRouterFunctionCall` | `id`, `name`, `arguments`, `argumentsJSON`, `toolCall`, `output(_:)` (a `tool` message) |
+| `OpenRouterCitation` | `url`, `title`, `content`, `publishedDate` (first of `published_date`, `publishedDate`, `date`, as received), `range` (Unicode scalars of the choice's text; `nil` unless it fits — the live API's own unit is not verified in this repository), `startIndex`, `endIndex` (as sent) |
+| `OpenRouterUsage` | `promptTokens` (or `input_tokens`), `completionTokens` (or `output_tokens`), `totalTokens`, `cost`, `isBYOK`, `cachedTokens`, `cacheWriteTokens`, `reasoningTokens`, `upstreamInferenceCost`, `webSearchRequests` (`server_tool_use`), `toolCallsExecuted` (`server_tool_use_details`) |
+| `OpenRouterResponseError` | `message`, `code` (text), `metadata` — an `error` object in a 200 body; the client throws it |
+| `OpenRouterHTTPReply<Body>` | `body`, `statusCode`, `headers`, `header(_:)`; prints status and header names only |
+
+### `OpenRouterAPIError`
+
+`Error`, `Codable`. `kind` (`invalidRequest`, `authentication`, `permission`, `notFound`, `rateLimit`, `insufficientCredits`, `paymentRequired`, `contextLength`, `timeout`, `contentFilter`, `api`, `other`), `message`, `statusCode` (`nil` for an error in a 200 body), `code` (text, never taken for a status), `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`, `contextWindow` / `contextTokenCount` (parsed from a context-length message; `nil` rather than a wrong number). Thrown for an HTTP error and for an `error` object at the top level or on a choice of a 200 body.
+
+### `OpenRouterEndpointError`
+
+A refused configuration (key to a non-OpenRouter host or over HTTP, relay over non-loopback HTTP, URL with user info). Nothing was sent.
+
+### `OpenRouterModelDescriptor`
+
+`id`, `name`, `created`, `description`, `contextLength`, `architecture` (`inputModalities`, `outputModalities`, …), `pricing` (`prompt`, `completion`, … as OpenRouter's strings), `topProvider` (`maxCompletionTokens`, …), `supportedParameters`, `reasoning`, `raw` (the entry as received); shortcuts `maxCompletionTokens`, `inputModalities`, `outputModalities`.
+
+---
+
 ## Re-exported OpenRouterAPI types
 
 Commonly used from app code:
@@ -499,10 +583,10 @@ These are package-internal but important for architecture docs and tests:
 
 | Type | Role |
 | --- | --- |
-| `RequestBuilder` | Transcript → `ChatCompletionRequest` |
+| `RequestBuilder` | Transcript → `OpenRouterChatRequest` |
 | `EventTranslator` | SSE `StreamChunk` → generation channel events |
 | `ReasoningPolicy` | Fixed / framework / catalog → wire `reasoning` |
-| `ErrorMapper` | `APIError` / `URLError` → public errors |
+| `ErrorMapper` | `OpenRouterAPIError` / `URLError` → `LanguageModelError` / `OpenRouterError` |
 | `GenerationEventSink` / `TranslatedEvent` | Test-friendly channel abstraction; events inspectable by value |
 | `ReasoningDetailsMerger` | Merges streamed `reasoning_details` fragments by `index` |
 

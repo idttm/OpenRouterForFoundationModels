@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here.
 
+## 0.4.0 — Unreleased
+
+The Chat Completions client under the bridge becomes a public API, for requests that are not a `LanguageModelSession` turn: host-run function tools, a short completion, OpenRouter's server-side web search with its citations, and a request a host sends itself (a background `URLSession` upload) and decodes later. The session path is unchanged: its request bytes and behaviour are those of 0.3.1.
+
+### Added
+
+- A library product `OpenRouterAPI`: the client alone, without Foundation Models. `OpenRouterForFoundationModels` still re-exports it.
+- `OpenRouterClient`: `send(_:headers:deadline:)` → `OpenRouterChatResponse`; `sendWithHTTPDetails(_:headers:deadline:)` → `OpenRouterHTTPReply` (the response, HTTP status and response headers, for a host behind a relay); `urlRequest(for:streaming:headers:)` (exactly what `send` sends) and the static `decodeResponse(_:from:)` / `decodeResponse(_:statusCode:headers:)` (exactly what `send` decodes, errors included); `listModels(headers:)` → `[OpenRouterModelDescriptor]` through the client's transport. Configured with `OpenRouterClient.Configuration` (`auth`, `baseURL`, `appAttribution`, `retryPolicy`). The stream stays package level.
+- One endpoint rule for the client and the session path, with the session's `AuthMode`: `.apiKey` goes only to `openrouter.ai` / `www.openrouter.ai` over HTTPS; `.proxied(headers:)` is the relay mode (the host's headers, sanitised as before, no key from the package; HTTPS or loopback HTTP); `AuthMode.none` is a relay without headers. `send`, `sendWithHTTPDetails`, `urlRequest(for:)` and `listModels` check it before anything is built or sent and throw `OpenRouterEndpointError`; `Configuration.validate()` checks it up front.
+- `OpenRouterChatRequest` (`Codable`, sorted-key bytes, `encodedBody()`): everything the session's request had, plus `max_completion_tokens`, `max_tool_calls`, and `tools` of four kinds (`OpenRouterTool`): `.function(OpenRouterFunctionTool)` with an optional `strict` (`nil` writes no key), `.webSearch(OpenRouterWebSearchTool)` for `openrouter:web_search` (`engine`, `mode`, `max_uses`, `max_total_results`, `max_results`, `max_characters`, an approximate `user_location`, `allowed_domains`, `excluded_domains`), `.server(type:parameters:)` for any other server tool, and `.raw(JSONValue)`. Messages (`OpenRouterMessage`): system, user (text or parts: text, image URL including `data:` URLs), assistant (replaying `tool_calls` and `reasoning_details`), tool (`tool_call_id`). Encode → decode → encode gives equal bytes; a message, content part or tool entry a typed case cannot reproduce decodes raw (`OpenRouterMessage.raw`, `OpenRouterContentPart.raw`, `OpenRouterTool.raw`).
+- `OpenRouterChatResponse`: `text`, `refusal`, `finishReason` (`OpenRouterFinishReason`) and `rawFinishReason`, `nativeFinishReason`, the served `model`, `id`, `reasoningDetails` as received, `assistantMessage` for replay; per choice too. An unknown annotation type, content part or tool-call type never fails the decode.
+- `functionCalls` returns only calls safe to run: an id and a name, a choice that did not end by `length`, `content_filter` or an error, arguments that are a complete JSON object (object-valued arguments decode as their sorted JSON text; an empty string is `{}`). Other calls with an id are in `unfinishedFunctionCalls`; a call without an id is in neither list and is never given one. `OpenRouterFunctionCall.toolCall` and `output(_:)` build the next request's messages.
+- `citations` (`OpenRouterCitation`): `url_citation` annotations, one per URL in the order received, with `title`, `content`, the publication date as received (`published_date`, `publishedDate` or `date`), `startIndex` / `endIndex` as sent, and `range` in Unicode scalars of the choice's text (`nil` unless it fits; the live API's unit is not verified in this repository).
+- `OpenRouterUsage`: prompt / completion / total tokens (`input_tokens` / `output_tokens` accepted), `cost`, `isBYOK`, cached and cache-write tokens, reasoning tokens, upstream inference cost, `webSearchRequests` (`server_tool_use`) and `toolCallsExecuted` (`server_tool_use_details`).
+- `OpenRouterAPIError` (public): `kind`, `statusCode`, `code`, `message`, `metadata` and `providerName`, `retryAfterSeconds`, `resetDate`, `attempts`, and `contextWindow` / `contextTokenCount` when a context-length message states them. Thrown for an HTTP error and for an `error` object inside a 200 body, at the top level or on a choice.
+- Opt-in retries for `send` and `sendWithHTTPDetails`: `Configuration.retryPolicy` takes the session's `OpenRouterRetryPolicy` (default `.disabled`, one attempt), and `deadline:` bounds the whole call. With retries on, the error carries the attempt count (`OpenRouterAPIError.attempts`, `OpenRouterClient.attempts(of:)`).
+- `OpenRouterModelDescriptor`: id, name, context length, `maxCompletionTokens`, pricing, supported parameters, input / output modalities, and `raw`, the entry as received.
+- `OpenRouterModelCatalog(auth:baseURL:cacheTTL:appAttribution:transport:)`: a catalog on the host's own transport. `OpenRouterModel.maxCompletionTokens` from the catalog.
+
+### Changed
+
+- `AuthMode`, `AppAttribution`, `OpenRouterRetryPolicy` and `OpenRouterHTTPTransport` moved from `OpenRouterForFoundationModels` into `OpenRouterAPI`; `OpenRouterForFoundationModels` re-exports them, so code that imports it compiles unchanged. `OpenRouterTransportHandle` is itself an `OpenRouterHTTPTransport`.
+- `AuthMode`, `OpenRouterClient.Configuration` and `OpenRouterHTTPReply` print header names, the status and ids only, never a key or a header value, in `description`, `debugDescription` and the mirror `dump` and debuggers read (`AuthMode` gained a `customMirror`).
+- The user agent is `OpenRouterForFoundationModels/0.4.0 (Swift)`.
+
+### Tests
+
+- New suites `PublicClientTests` (the endpoint rule on every public path, the relay's headers, `urlRequest(for:)` against what `send` sends, each request wire piece and the lossless round trip, a full decoded response, a mixed call batch, cut-off calls, errors inside a 200 body, retries with an injected sleep and a deadline, secret-free descriptions, `listModels` with `max_completion_tokens` and the raw entry) and `CatalogTransportTests`.
+- Three existing tests read the request's tools through `OpenRouterTool.functionTool` (`tools` is now a list of tool kinds); their expectations are unchanged.
+
 ## 0.3.1 — Unreleased
 
 A patch for the 27.2 SDKs: no transcript content is left out of a request without an error any more. No API change; with 0.3.0 code and a transcript without the new content, the request bodies are the same.

@@ -18,20 +18,25 @@ OpenRouterForFoundationModels     (public product)
   · EndpointPolicy / ErrorMapper
         │
         ▼
-OpenRouterAPI                     (internal target; re-exported types)
-  · OpenRouterClient              chat/completions + /models
-  · SSEParser / StreamChunk
-  · Codable request/response types
+OpenRouterAPI                     (public product too; re-exported)
+  · OpenRouterClient              chat/completions + /models, retries, send-it-yourself
+  · OpenRouterChatRequest / OpenRouterChatResponse / OpenRouterAPIError
+  · AuthMode / EndpointRule / OpenRouterHTTPTransport / OpenRouterRetryPolicy
+  · SSEParser / StreamChunk       (package level: the session's stream)
 ```
 
 | Target | FoundationModels? | Role |
 | --- | --- | --- |
-| `OpenRouterAPI` | No | Transport, SSE, OpenAI-compatible + OpenRouter fields |
+| `OpenRouterAPI` | No | Public Chat Completions client and wire types, auth modes, endpoint rule, transport, retry policy; SSE (package level) |
 | `OpenRouterForFoundationModels` | Yes | Protocol conformance, catalog UX types, error mapping |
 | `OpenRouterExample` | Yes | CLI (`--list`, `--free`, `--inspect`, chat) |
 | `Examples/DemoApp` | Yes | OpenRouterDemo iOS 27 reference app |
 
-Apps import **`OpenRouterForFoundationModels` only**. Selected `OpenRouterAPI` types (`ProviderPreferences`, `OpenRouterPlugin`, `JSONValue`, …) are re-exported.
+Apps import **`OpenRouterForFoundationModels`**, which re-exports `OpenRouterAPI`. An app that needs only the client (one request in, one decoded response out, no session) can depend on the **`OpenRouterAPI`** product alone.
+
+### One client under both paths
+
+The session path and a host's own calls share one `OpenRouterClient`, one `AuthMode`, one endpoint rule (`EndpointRule`, which `EndpointPolicy` wraps for the session's errors), one header filter (`HeaderSanitizer`), one transport protocol and one retry rule (`OpenRouterRetryPolicy`). The session streams (`stream`, package level) and retries only before any delta reached the session; the client's `send` is non-streamed, retries only when the host sets a policy, and bounds the call with a `deadline`. Both encode `OpenRouterChatRequest` with the same encoder (sorted keys, schemas in their declared property order), so the session path's request bytes are what they were in 0.3.
 
 ---
 
@@ -174,7 +179,7 @@ Fixed reasoning is part of `OpenRouterExecutor.Configuration`’s hash — chang
 
 Optional `AppAttribution` sets `HTTP-Referer` / `X-OpenRouter-Title`.
 
-**Catalog + executor** both honor `.proxied` headers on every request (`/models` and `/chat/completions`).  
+**Catalog, executor and `OpenRouterClient`** all honor `.proxied` headers on every request (`/models` and `/chat/completions`) under one endpoint rule.  
 `AuthMode`’s `description` / `debugDescription` **redact** secrets — safe for logs; equality still compares full material for executor caching.
 
 Full rules: [SECURITY.md](./SECURITY.md).
