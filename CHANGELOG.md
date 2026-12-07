@@ -2,9 +2,9 @@
 
 All notable changes to this project are documented here.
 
-## 0.4.0 — Unreleased
+## 0.4.0 — 2026-12-07
 
-The Chat Completions client under the bridge becomes a public API, for requests that are not a `LanguageModelSession` turn: host-run function tools, a short completion, OpenRouter's server-side web search with its citations, and a request a host sends itself (a background `URLSession` upload) and decodes later. The session path is unchanged: its request bytes and behaviour are those of 0.3.1.
+The Chat Completions client under the bridge becomes a public API, for requests that are not a `LanguageModelSession` turn: host-run function tools, a short completion, OpenRouter's server-side web search with its citations, and a request a host sends itself (a background `URLSession` upload) and decodes later. The session path is unchanged: its request bytes and behaviour are those of 0.3.0, except for the 27.2 SDK transcript fixes listed under Fixed (a transcript without the new content produces the same request bodies as before). This release also carries the fixes and documentation that were prepared for a 0.3.1 that was never tagged.
 
 ### Added
 
@@ -27,16 +27,6 @@ The Chat Completions client under the bridge becomes a public API, for requests 
 - `AuthMode`, `OpenRouterClient.Configuration` and `OpenRouterHTTPReply` print header names, the status and ids only, never a key or a header value, in `description`, `debugDescription` and the mirror `dump` and debuggers read (`AuthMode` gained a `customMirror`).
 - The user agent is `OpenRouterForFoundationModels/0.4.0 (Swift)`.
 
-### Tests
-
-- New suites `PublicClientTests` (the endpoint rule on every public path, the relay's headers, `urlRequest(for:)` against what `send` sends, each request wire piece and the lossless round trip, a full decoded response, a mixed call batch, cut-off calls, errors inside a 200 body, retries with an injected sleep and a deadline, secret-free descriptions, `listModels` with `max_completion_tokens` and the raw entry) and `CatalogTransportTests`.
-- `PublicClientReviewTests` (calls without arguments, a model list with bad rows, exact integers in object-valued arguments, a late or stuck attempt at the deadline, a rate limit inside a 200, schema order after a round trip, `.disabled`, grouped context numbers) and `InitializerCompatibilityTests` (the 0.3 initializers as function values, a catalog list with bad rows).
-- Three existing tests read the request's tools through `OpenRouterTool.functionTool` (`tools` is now a list of tool kinds); their expectations are unchanged. Existing tests that wrote the package-level `ToolChoice.none` or `AuthMode.none` now write `.disabled` and `.proxied(headers: [:])`.
-
-## 0.3.1 — Unreleased
-
-A patch for the 27.2 SDKs: no transcript content is left out of a request without an error any more. No API change; with 0.3.0 code and a transcript without the new content, the request bodies are the same.
-
 ### Fixed
 
 - A `Transcript.Entry.data` entry (new in the iOS / macOS 27.2 SDKs) was dropped from the request without an error. A data entry of plain text or JSON (UTF-8) is now sent as assistant text in its place in the conversation, joined to the assistant message of its turn like a response; any other content type throws `LanguageModelError.unsupportedTranscriptContent` naming the entry. A data entry is a value the model produced (`DataEntryRepresentable`), so it is sent with the assistant role.
@@ -44,14 +34,16 @@ A patch for the 27.2 SDKs: no transcript content is left out of a request withou
 - A transcript entry or prompt attachment of a kind this version does not know (a later SDK) throws `unsupportedTranscriptContent` instead of being dropped.
 - The two compiler warnings about the unhandled `.data` cases are gone. The new cases are compiled only against SDKs whose FoundationModels module is 2.1.14 or later (`canImport(FoundationModels, _version: 2.1.14)`, the 27.2 SDKs); an older SDK, which has no such cases, skips them.
 
-### Changed
-
-- The user agent is `OpenRouterForFoundationModels/0.3.1 (Swift)`.
-
 ### Docs
 
 - The free-model examples use `google/gemma-4-26b-a4b-it:free`; `tencent/hy3:free` is no longer in OpenRouter's model list.
 - `Docs/Benchmarks.md`: agent benchmark results against a hand-written agent loop (per-run pass rates, cost basis, latency, caveats), and `Examples/AgentBenchmark`, a runnable benchmark with 20 invented scenarios, a per-step policy, per-category pass rate, tokens, cost and latency, and offline smoke tests. The library's products are unchanged.
+
+### Tests
+
+- New suites `PublicClientTests` (the endpoint rule on every public path, the relay's headers, `urlRequest(for:)` against what `send` sends, each request wire piece and the lossless round trip, a full decoded response, a mixed call batch, cut-off calls, errors inside a 200 body, retries with an injected sleep and a deadline, secret-free descriptions, `listModels` with `max_completion_tokens` and the raw entry) and `CatalogTransportTests`.
+- `PublicClientReviewTests` (calls without arguments, a model list with bad rows, exact integers in object-valued arguments, a late or stuck attempt at the deadline, a rate limit inside a 200, schema order after a round trip, `.disabled`, grouped context numbers) and `InitializerCompatibilityTests` (the 0.3 initializers as function values, a catalog list with bad rows).
+- Three existing tests read the request's tools through `OpenRouterTool.functionTool` (`tools` is now a list of tool kinds); their expectations are unchanged. Existing tests that wrote the package-level `ToolChoice.none` or `AuthMode.none` now write `.disabled` and `.proxied(headers: [:])`.
 
 ## 0.3.0 — 2026-10-22
 
